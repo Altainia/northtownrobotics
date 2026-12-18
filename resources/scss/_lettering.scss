@@ -72,19 +72,22 @@
 }
 
 // A schedule's meetings: the two ways to add them, then a table per month.
-.attendance-meetings-actions {
+.attendance-meetings-actions,
+.attendance-students-actions {
   display: flex;
   flex-wrap: wrap;
   gap: v.$space-sm;
   margin-block: v.$space-sm v.$space-md;
 }
 
-.attendance-meetings-table td {
+.attendance-meetings-table td,
+.attendance-students-table td {
   font-variant-numeric: tabular-nums;
 }
 
-// Edit and Remove side by side in their cell.
-.attendance-meeting-actions {
+// Edit (or Change…) and Remove side by side in their cell.
+.attendance-meeting-actions,
+.attendance-assigned-actions {
   white-space: nowrap;
 
   > * + * {
@@ -92,8 +95,10 @@
   }
 }
 
-// The pattern's days: a switch per weekday under the legend.
-.attendance-pattern-days {
+// The pattern's days, and the students to assign: a switch each under the
+// legend.
+.attendance-pattern-days,
+.attendance-assign-list {
   display: grid;
   gap: v.$space-xs;
   border: 0;

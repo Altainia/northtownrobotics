@@ -28,8 +28,7 @@ namespace attendance
 	// before a page is chosen, so every page inherits it.
 	//
 	// nullptr (the 404) without a store, for a route that is not schedules,
-	// or naming a schedule, meeting or assignment that is gone (or a page
-	// this build does not draw yet).
+	// or naming a schedule, meeting or assignment that is gone.
 	std::unique_ptr<Wt::WWidget> make_schedules_view(const render_context& ctx, const route& r, now_fn now = {});
 
 	// The name-and-threshold form, in the popup or on its page: "Name"

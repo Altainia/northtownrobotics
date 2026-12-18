@@ -19,6 +19,9 @@
 #include "attendance/lettering.hpp"
 #include "attendance/student_record_view.hpp"
 #include "attendance/team_clock.hpp"
+#include "auth/display_name.hpp"
+#include "auth/role.hpp"
+#include "text.hpp"
 #include "display/date_format.hpp"
 #include "widgets/button.hpp"
 #include "widgets/confirm_popup.hpp"
@@ -76,6 +79,48 @@ namespace attendance
 		{
 			return parse_clock(text).transform(
 			  [](std::chrono::seconds at) { return std::chrono::floor<std::chrono::minutes>(at); });
+		}
+
+		// A press's refusals: each marked on its field, the first kept for the
+		// summary.
+		struct first_refusal
+		{
+			std::string sentence;
+
+			void on(const form_field& field, const std::string& why)
+			{
+				set_field_error(field, why);
+				if(sentence.empty())
+				{
+					sentence = why;
+				}
+			}
+		};
+
+		// The Students' ids: a student's row and its two buttons.
+		std::string assigned_id(long long uid, std::string_view suffix = {})
+		{
+			return "attendance-assigned-" + std::to_string(uid) + std::string{suffix};
+		}
+
+		constexpr std::string_view assign_title     = "Assign students";
+		constexpr std::string_view students_heading = "attendance-students-heading";
+		constexpr std::string_view unassign_id      = "attendance-assignment-remove";
+
+		std::string change_title(const std::string& name)
+		{
+			return "Change the from date for " + name;
+		}
+
+		// By name ignoring ASCII case, then id.
+		template<class Row>
+		void sort_by_name(std::vector<Row>& rows)
+		{
+			std::ranges::sort(rows, [](const Row& a, const Row& b) {
+				const auto ka = text::to_lower(a.name);
+				const auto kb = text::to_lower(b.name);
+				return ka != kb ? ka < kb : a.user_id < b.user_id;
+			});
 		}
 
 		std::string text_of(const form_field& field)
@@ -138,14 +183,29 @@ namespace attendance
 	} // namespace
 
 	schedule_page::schedule_page(schedules_deps deps, const render_context& ctx, long long id, mode m,
-	                             long long meeting_id):
+	                             long long item):
 	  schedules_screen_base{std::move(deps), "attendance-schedule"}, m_id{id}, m_mode{m}
 	{
+		if(m == mode::assign && team_zone().has_value())
+		{
+			m_assign.from = iso_day(today());
+		}
+		if(m == mode::student)
+		{
+			for(const auto& found: m_db.assignments_of(m_id))
+			{
+				if(found.user_id == item)
+				{
+					m_change =
+					  change_draft{.user_id = item, .name = person_name(m_deps.users, item), .from = iso_day(found.from)};
+				}
+			}
+		}
 		if(m == mode::meeting)
 		{
 			for(const auto& found: m_db.meetings_of(m_id))
 			{
-				if(found.id == meeting_id)
+				if(found.id == item)
 				{
 					m_meeting = meeting_draft{.meeting_id = found.id,
 					                          .date       = iso_day(found.day),
@@ -201,6 +261,34 @@ namespace attendance
 			draw_edit_form(host, *s);
 			return;
 		}
+		if(m_mode == mode::assign || m_mode == mode::student)
+		{
+			const auto title = m_mode == mode::assign ? std::string{assign_title} : change_title(m_change.name);
+			add_heading(host, "h3", title)->setId("attendance-students-form-heading");
+			if(!m_controls)
+			{
+				return;
+			}
+			if(m_mode == mode::student)
+			{
+				// Removed since: the summary says so, and there is nothing to change.
+				const auto assigned = m_db.assignments_of(m_id);
+				if(std::ranges::find(assigned, m_change.user_id, &assignment::user_id) == assigned.end())
+				{
+					return;
+				}
+			}
+			auto* const form = host->addNew<Wt::WContainerWidget>();
+			if(m_mode == mode::assign)
+			{
+				draw_assign_form(form);
+			}
+			else
+			{
+				draw_change_form(form);
+			}
+			return;
+		}
 		if(m_mode != mode::page)
 		{
 			const auto title = m_mode == mode::pattern       ? pattern_title
@@ -228,6 +316,7 @@ namespace attendance
 		}
 		draw_at_risk(host, *s);
 		draw_meetings(host);
+		draw_students(host, *s);
 	}
 
 	std::string schedule_page::facts_text(const schedule_entry& s)
@@ -357,11 +446,7 @@ namespace attendance
 			return;
 		}
 		m_dialog->set_title(std::string{edit_title});
-		auto* const content = m_dialog->content();
-		content->clear();
-		// A fresh div each time: the popup is refilled, never rebuilt.
-		auto* const holder = content->addNew<Wt::WContainerWidget>();
-		m_dialog_status.attach(holder, "attendance-schedule-dialog-summary", false);
+		auto* const holder  = refill_popup();
 		m_fields            = add_schedule_form(holder, s->name, s->threshold);
 		auto* const actions = ui::add_form_actions(holder);
 		auto* const cancel =
@@ -564,9 +649,7 @@ namespace attendance
 			return;
 		}
 		const auto* const zone = *team_zone();
-		const auto        this_year =
-		  std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(zone->to_local(now_from(m_deps.now)))}
-		    .year();
+		const auto        year = this_year();
 		// meetings_of is by day: each month's meetings are together.
 		std::vector<meeting> month;
 		for(const auto& m: meetings)
@@ -574,12 +657,12 @@ namespace attendance
 			if(!month.empty() &&
 			   (month.front().day.year() != m.day.year() || month.front().day.month() != m.day.month()))
 			{
-				draw_month(section, month, zone, this_year);
+				draw_month(section, month, zone, year);
 				month.clear();
 			}
 			month.push_back(m);
 		}
-		draw_month(section, month, zone, this_year);
+		draw_month(section, month, zone, year);
 	}
 
 	void schedule_page::draw_month(Wt::WContainerWidget* section, const std::vector<meeting>& month,
@@ -645,19 +728,34 @@ namespace attendance
 		}
 	}
 
-	void schedule_page::redraw_form()
+	Wt::WContainerWidget* schedule_page::refill_popup()
+	{
+		auto* const content = m_dialog->content();
+		content->clear();
+		// A fresh div each time: the popup is refilled, never rebuilt.
+		auto* const holder = content->addNew<Wt::WContainerWidget>();
+		m_dialog_status.attach(holder, "attendance-schedule-dialog-summary", false);
+		return holder;
+	}
+
+	year_month_day schedule_page::today() const
+	{
+		return local_day(now_from(m_deps.now), *team_zone());
+	}
+
+	std::chrono::year schedule_page::this_year() const
+	{
+		return today().year();
+	}
+
+	void schedule_page::redraw_form(void (schedule_page::*draw_form)(Wt::WContainerWidget*))
 	{
 		if(!in_popup())
 		{
 			rebuild();
 			return;
 		}
-		auto* const content = m_dialog->content();
-		content->clear();
-		// A fresh div each time: the popup is refilled, never rebuilt.
-		auto* const holder = content->addNew<Wt::WContainerWidget>();
-		m_dialog_status.attach(holder, "attendance-schedule-dialog-summary", false);
-		draw_pattern_form(holder);
+		(this->*draw_form)(refill_popup());
 	}
 
 	void schedule_page::report_form(const std::string& sentence)
@@ -809,7 +907,7 @@ namespace attendance
 		m_pattern = pattern_draft{};
 		m_pending.reset();
 		m_dialog->set_title(std::string{pattern_title});
-		redraw_form();
+		redraw_form(&schedule_page::draw_pattern_form);
 		m_dialog->open();
 		m_pattern_fields.days.front().second->setFocus();
 	}
@@ -829,37 +927,30 @@ namespace attendance
 			clear_field_error(*field);
 		}
 
-		const auto  start = minutes_from(m_pattern.start);
-		const auto  end   = minutes_from(m_pattern.end);
-		const auto  first = parse_iso_day(m_pattern.first);
-		const auto  last  = parse_iso_day(m_pattern.last);
-		std::string sentence;
-		const auto  refuse = [&sentence](const form_field& field, const std::string& why) {
-      set_field_error(field, why);
-      if(sentence.empty())
-      {
-        sentence = why;
-      }
-		};
+		const auto    start = minutes_from(m_pattern.start);
+		const auto    end   = minutes_from(m_pattern.end);
+		const auto    first = parse_iso_day(m_pattern.first);
+		const auto    last  = parse_iso_day(m_pattern.last);
+		first_refusal refused;
 		if(!start)
 		{
-			refuse(f.start, std::string{enter_a_time});
+			refused.on(f.start, std::string{enter_a_time});
 		}
 		if(!end)
 		{
-			refuse(f.end, std::string{enter_a_time});
+			refused.on(f.end, std::string{enter_a_time});
 		}
 		if(!first)
 		{
-			refuse(f.first, schedule_refusal(schedule_error::bad_date));
+			refused.on(f.first, schedule_refusal(schedule_error::bad_date));
 		}
 		if(!last)
 		{
-			refuse(f.last, schedule_refusal(schedule_error::bad_date));
+			refused.on(f.last, schedule_refusal(schedule_error::bad_date));
 		}
-		if(!sentence.empty())
+		if(!refused.sentence.empty())
 		{
-			report_form(sentence);
+			report_form(refused.sentence);
 			return;
 		}
 
@@ -888,7 +979,7 @@ namespace attendance
 		}
 		m_pending = p;
 		m_plan    = *plan;
-		redraw_form();
+		redraw_form(&schedule_page::draw_pattern_form);
 		if(schedules_scripted())
 		{
 			ui::focus_in_place({"attendance-pattern-add"});
@@ -907,7 +998,7 @@ namespace attendance
 			return;
 		}
 		m_pending.reset();
-		redraw_form();
+		redraw_form(&schedule_page::draw_pattern_form);
 		if(schedules_scripted())
 		{
 			ui::focus_in_place({"attendance-pattern-next"});
@@ -940,7 +1031,7 @@ namespace attendance
 			// Planned again under the lock and refused (another tab filled
 			// it, or took it past the limit): back to the first step.
 			m_pending.reset();
-			redraw_form();
+			redraw_form(&schedule_page::draw_pattern_form);
 			report_form(schedule_refusal(added.error()));
 			return;
 		}
@@ -1018,11 +1109,7 @@ namespace attendance
 			  .meeting_id = mid, .date = iso_day(found->day), .start = hh_mm(found->start), .end = hh_mm(found->end)};
 		}
 		m_dialog->set_title(std::string{mid == 0 ? meeting_new_title : meeting_edit_title});
-		auto* const content = m_dialog->content();
-		content->clear();
-		auto* const holder = content->addNew<Wt::WContainerWidget>();
-		m_dialog_status.attach(holder, "attendance-schedule-dialog-summary", false);
-		draw_meeting_form(holder);
+		draw_meeting_form(refill_popup());
 		m_dialog->open();
 		m_meeting_fields.date.control->setFocus();
 	}
@@ -1040,39 +1127,32 @@ namespace attendance
 		{
 			clear_field_error(*field);
 		}
-		const auto  day   = parse_iso_day(m_meeting.date);
-		const auto  start = minutes_from(m_meeting.start);
-		const auto  end   = minutes_from(m_meeting.end);
-		std::string sentence;
-		const auto  refuse = [&sentence](const form_field& field, const std::string& why) {
-      set_field_error(field, why);
-      if(sentence.empty())
-      {
-        sentence = why;
-      }
-		};
+		const auto    day   = parse_iso_day(m_meeting.date);
+		const auto    start = minutes_from(m_meeting.start);
+		const auto    end   = minutes_from(m_meeting.end);
+		first_refusal refused;
 		if(!day)
 		{
-			refuse(f.date, schedule_refusal(schedule_error::bad_date));
+			refused.on(f.date, schedule_refusal(schedule_error::bad_date));
 		}
 		if(!start)
 		{
-			refuse(f.start, std::string{enter_a_time});
+			refused.on(f.start, std::string{enter_a_time});
 		}
 		if(!end)
 		{
-			refuse(f.end, std::string{enter_a_time});
+			refused.on(f.end, std::string{enter_a_time});
 		}
-		if(!sentence.empty())
+		if(!refused.sentence.empty())
 		{
-			report_form(sentence);
+			report_form(refused.sentence);
 			return;
 		}
 		const meeting m{.id = m_meeting.meeting_id, .day = *day, .start = *start, .end = *end};
 		if(meeting_refusal(m).has_value())
 		{
-			refuse(f.end, schedule_refusal(schedule_error::bad_times));
-			report_form(sentence);
+			refused.on(f.end, schedule_refusal(schedule_error::bad_times));
+			report_form(refused.sentence);
 			return;
 		}
 		const auto existing = m_db.meetings_of(m_id);
@@ -1083,8 +1163,8 @@ namespace attendance
 		}
 		if(const auto other = first_overlap(m, existing, m.id))
 		{
-			refuse(f.start, overlap_sentence(*other, m_deps.formats));
-			report_form(sentence);
+			refused.on(f.start, overlap_sentence(*other, m_deps.formats));
+			report_form(refused.sentence);
 			return;
 		}
 
@@ -1104,18 +1184,18 @@ namespace attendance
 			{
 				// Another tab's meeting, added since the read above.
 				const auto other = first_overlap(m, m_db.meetings_of(m_id), m.id);
-				refuse(f.start,
-				       other ? overlap_sentence(*other, m_deps.formats) : schedule_refusal(schedule_error::overlaps));
+				refused.on(f.start,
+				           other ? overlap_sentence(*other, m_deps.formats) : schedule_refusal(schedule_error::overlaps));
 				break;
 			}
 			case schedule_error::bad_times:
-				refuse(f.end, schedule_refusal(schedule_error::bad_times));
+				refused.on(f.end, schedule_refusal(schedule_error::bad_times));
 				break;
 			default:
-				sentence = schedule_refusal(written.error());
+				refused.sentence = schedule_refusal(written.error());
 				break;
 			}
-			report_form(sentence);
+			report_form(refused.sentence);
 			return;
 		}
 
@@ -1138,15 +1218,11 @@ namespace attendance
 
 	ui::confirmation schedule_page::remove_question(const meeting& m)
 	{
-		const auto* const zone = *team_zone();
-		const auto        this_year =
-		  std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(zone->to_local(now_from(m_deps.now)))}
-		    .year();
 		return ui::confirmation{
-		  .question     = "Remove the meeting on " + display::event_when(span_of(m), m_deps.formats, this_year) + "?",
-		  .explanation  = "Every assigned student's figures are worked out again without it. Attendance entries are "
-		                  "not touched.",
-		  .safe_label   = "Cancel",
+		  .question    = "Remove the meeting on " + display::event_when(span_of(m), m_deps.formats, this_year()) + "?",
+		  .explanation = "Every assigned student's figures are worked out again without it. Attendance entries are "
+		                 "not touched.",
+		  .safe_label  = "Cancel",
 		  .action_label = "Remove meeting",
 		  .action_kind  = ui::button_kind::destructive,
 		  .id           = std::string{remove_id},
@@ -1191,21 +1267,7 @@ namespace attendance
 		m_asking_remove = 0;
 		// Where the focus goes once the row has gone: the month's next row's
 		// Edit, else the section's heading; the summary when a refusal shows.
-		const auto focus_on = [this](const std::string& id) {
-			auto* target = id.empty() ? nullptr : findById(id);
-			if(target == nullptr)
-			{
-				target = findById(std::string{meetings_heading});
-			}
-			if(schedules_scripted())
-			{
-				m_confirm->focus_after(status(), target);
-			}
-			else if(target != nullptr)
-			{
-				target->setAttributeValue("autofocus", "autofocus");
-			}
-		};
+		const auto focus_on = [this](const std::string& id) { focus_after_question(id, meetings_heading); };
 		if(!may_write(nullptr))
 		{
 			focus_on({});
@@ -1242,10 +1304,526 @@ namespace attendance
 		focus_on(next);
 	}
 
+	void schedule_page::focus_after_question(const std::string& id, std::string_view fallback)
+	{
+		auto* target = id.empty() ? nullptr : findById(id);
+		if(target == nullptr)
+		{
+			target = findById(std::string{fallback});
+		}
+		if(schedules_scripted())
+		{
+			m_confirm->focus_after(status(), target);
+		}
+		else if(target != nullptr)
+		{
+			target->setAttributeValue("autofocus", "autofocus");
+		}
+	}
+
 	void schedule_page::meeting_gone(ui::modal_dialog* dialog)
 	{
 		close_toward_summary(dialog);
 		rebuild();
 		report(schedule_refusal(schedule_error::meeting_gone));
+	}
+
+	// ---- Students ----------------------------------------------------------
+
+	namespace
+	{
+		struct named_assignment
+		{
+			long long      user_id{0};
+			std::string    name;
+			year_month_day from{};
+		};
+
+		struct named_student
+		{
+			long long   user_id{0};
+			std::string name;
+		};
+	} // namespace
+
+	void schedule_page::draw_students(Wt::WContainerWidget* host, const schedule_entry& s)
+	{
+		m_assign_open       = nullptr;
+		auto* const section = host->addNew<Wt::WContainerWidget>();
+		section->setHtmlTagName("section");
+		section->setId("attendance-students");
+		section->setAttributeValue("aria-labelledby", std::string{students_heading});
+		auto* const heading = add_heading(section, "h3", "Students");
+		heading->setId(std::string{students_heading});
+		// A focus target once the last student is removed.
+		heading->setAttributeValue("tabindex", "-1");
+
+		if(m_controls)
+		{
+			auto* const slot = section->addNew<ui::scripted_slot>(
+			  [this](Wt::WContainerWidget* holder) {
+				  auto* const open =
+				    ui::add_button(holder, "Assign students…", ui::button_kind::secondary, "attendance-assign-open");
+				  open->clicked().connect([this] { open_assign(); });
+				  m_assign_open = open;
+			  },
+			  [this](Wt::WContainerWidget* holder) {
+				  auto* const link = holder->addNew<Wt::WAnchor>(ui::page_link(assign_path(m_id)));
+				  link->setId("attendance-assign-open");
+				  ui::set_plain_text(link, "Assign students…");
+				  ui::style_as_button(link, ui::button_kind::secondary);
+				  m_assign_open = link;
+			  });
+			slot->setStyleClass("attendance-students-actions");
+		}
+
+		std::vector<named_assignment> rows;
+		for(const auto& a: m_db.assignments_of(m_id))
+		{
+			rows.push_back({.user_id = a.user_id, .name = person_name(m_deps.users, a.user_id), .from = a.from});
+		}
+		if(rows.empty())
+		{
+			add_paragraph(section, "No students are assigned yet.")->setId("attendance-students-empty");
+			return;
+		}
+		sort_by_name(rows);
+		auto* const body =
+		  ui::add_scrolling_table(section, "Students measured against " + s.name, {"Student", "From", "Actions"},
+		                          "admin-table attendance-students-table");
+		const named_assignment* asking = nullptr;
+		for(const auto& row: rows)
+		{
+			auto* const tr = add_row(body);
+			tr->setId(assigned_id(row.user_id));
+			ui::add_row_header(tr, row.name);
+			add_cell(tr, display::short_date(row.from, m_deps.formats, true));
+			auto* const actions = ui::add_data_cell(tr, "attendance-assigned-actions");
+			if(!m_controls)
+			{
+				continue;
+			}
+			const auto  about  = "the from date for " + row.name;
+			auto* const change = actions->addNew<ui::scripted_slot>(
+			  [this, about, uid = row.user_id](Wt::WContainerWidget* holder) {
+				  auto* const button = ui::add_button(holder, "Change…", ui::button_kind::secondary,
+				                                      assigned_id(uid, "-change"), ui::button_size::small);
+				  ui::set_button_label(button, "Change…", about);
+				  button->clicked().connect([this, uid] { open_change(uid); });
+			  },
+			  [this, about, uid = row.user_id](Wt::WContainerWidget* holder) {
+				  auto* const link = holder->addNew<Wt::WAnchor>(ui::page_link(assigned_path(m_id, uid)));
+				  link->setId(assigned_id(uid, "-change"));
+				  ui::set_link_label(link, "Change…", about);
+				  ui::style_as_button(link, ui::button_kind::secondary, ui::button_size::small);
+			  });
+			change->setInline(true);
+			auto* const remove = ui::add_button(actions, "Remove", ui::button_kind::destructive,
+			                                    assigned_id(row.user_id, "-remove"), ui::button_size::small);
+			ui::set_button_label(remove, "Remove", row.name);
+			remove->clicked().connect([this, uid = row.user_id] { unassign_pressed(uid); });
+			if(row.user_id == m_asking_unassign)
+			{
+				asking = &row;
+			}
+		}
+		if(asking != nullptr)
+		{
+			auto question      = unassign_question(asking->user_id, asking->name, s.name);
+			question.on_cancel = [this, uid = asking->user_id] {
+				m_asking_unassign = 0;
+				rebuild();
+				if(auto* const remove = findById(assigned_id(uid, "-remove")))
+				{
+					remove->setAttributeValue("autofocus", "autofocus");
+				}
+			};
+			ui::add_inline_confirmation(section, std::move(question), ui::inline_focus::safe);
+		}
+	}
+
+	void schedule_page::draw_assign_form(Wt::WContainerWidget* holder)
+	{
+		auto& f = m_assign_fields;
+		f       = assign_fields{};
+
+		// Every Student not yet assigned, by name.
+		const auto                 assigned = m_db.assignments_of(m_id);
+		std::vector<named_student> candidates;
+		for(const auto& user: m_deps.users.list_users(auth::actor::user(m_deps.viewer)))
+		{
+			if(user.user_role == auth::role::student &&
+			   std::ranges::find(assigned, user.id, &assignment::user_id) == assigned.end())
+			{
+				candidates.push_back(
+				  {.user_id = user.id, .name = auth::name_or_username(user.display_name, user.username)});
+			}
+		}
+		sort_by_name(candidates);
+
+		if(candidates.empty())
+		{
+			add_paragraph(holder, "Every student is already assigned.")->setId("attendance-assign-none");
+			auto* const actions = ui::add_form_actions(holder);
+			if(in_popup())
+			{
+				auto* const close =
+				  ui::add_button(actions, "Close", ui::button_kind::secondary, "attendance-assign-close");
+				close->setAttributeValue("type", "button");
+				close->setAttributeValue("data-dialog-action", "request-close");
+				return;
+			}
+			auto* const close = actions->addNew<Wt::WAnchor>(ui::page_link(schedule_path(m_id)));
+			close->setId("attendance-assign-close");
+			ui::set_plain_text(close, "Close");
+			ui::style_as_button(close, ui::button_kind::secondary);
+			return;
+		}
+
+		auto* const list = holder->addNew<Wt::WContainerWidget>();
+		list->setHtmlTagName("fieldset");
+		list->setId("attendance-assign-list");
+		list->setStyleClass("field attendance-assign-list");
+		list->setAttributeValue("aria-describedby", "attendance-assign-list-error");
+		ui::add_tagged(list, "legend", "Students not yet assigned");
+		for(const auto& student: candidates)
+		{
+			auto* const box = ui::add_switch(list, "attendance-assign-student-" + std::to_string(student.user_id),
+			                                 student.name, std::ranges::contains(m_assign.ticked, student.user_id));
+			f.students.emplace_back(student.user_id, box);
+		}
+		f.list_error = list->addNew<Wt::WText>();
+		f.list_error->setTextFormat(Wt::TextFormat::Plain);
+		f.list_error->setId("attendance-assign-list-error");
+		f.list_error->setInline(false);
+		f.list_error->setStyleClass("field-error");
+
+		f.from = add_typed_field(holder, "attendance-assign-from", "Measured from", "date", m_assign.from);
+		f.from.control->setAttributeValue("aria-describedby",
+		                                  "attendance-assign-from-hint attendance-assign-from-error");
+		// The hint between the label and the field, as add_name_field's is.
+		if(auto* const group = dynamic_cast<Wt::WContainerWidget*>(f.from.control->parent()))
+		{
+			auto* const hint =
+			  add_paragraph(group, "Only meetings on or after this date count for the students ticked.", "field-help");
+			hint->setId("attendance-assign-from-hint");
+			auto owned = group->removeWidget(hint);
+			group->insertWidget(group->indexOf(f.from.control), std::move(owned));
+		}
+
+		auto* const actions = ui::add_form_actions(holder);
+		add_cancel(actions, in_popup(), schedule_path(m_id));
+		auto* const save = ui::add_button(actions, "Assign", ui::button_kind::primary, "attendance-assign-save");
+		save->clicked().connect([this] { assign_pressed(); });
+	}
+
+	void schedule_page::tick_student_for_test(long long uid, bool on)
+	{
+		for(const auto& [id, box]: m_assign_fields.students)
+		{
+			if(id == uid)
+			{
+				box->setChecked(on);
+			}
+		}
+	}
+
+	void schedule_page::set_from_for_test(const std::string& iso)
+	{
+		if(m_assign_fields.from.control != nullptr)
+		{
+			m_assign_fields.from.control->setValueText(Wt::WString::fromUTF8(iso));
+		}
+	}
+
+	void schedule_page::open_assign()
+	{
+		if(!may_write(nullptr))
+		{
+			return;
+		}
+		if(!m_db.find(m_id).has_value())
+		{
+			schedule_gone(nullptr);
+			return;
+		}
+		m_assign = assign_draft{.ticked = {}, .from = iso_day(today())};
+		m_dialog->set_title(std::string{assign_title});
+		draw_assign_form(refill_popup());
+		m_dialog->open();
+		if(!m_assign_fields.students.empty())
+		{
+			m_assign_fields.students.front().second->setFocus();
+		}
+		else if(auto* const close = dynamic_cast<Wt::WPushButton*>(findById("attendance-assign-close")))
+		{
+			close->setFocus();
+		}
+	}
+
+	void schedule_page::assign_pressed()
+	{
+		auto* const dialog = in_popup() ? m_dialog : nullptr;
+		if(!may_write(dialog))
+		{
+			return;
+		}
+		auto& f = m_assign_fields;
+		if(f.from.control == nullptr)
+		{
+			// Every student was already assigned: there is nothing to press.
+			return;
+		}
+		m_assign.ticked.clear();
+		for(const auto& [uid, box]: f.students)
+		{
+			if(box->isChecked())
+			{
+				m_assign.ticked.push_back(uid);
+			}
+		}
+		m_assign.from = text_of(f.from);
+		f.list_error->setText("");
+		clear_field_error(f.from);
+
+		first_refusal refused;
+		if(m_assign.ticked.empty())
+		{
+			refused.sentence = "Choose at least one student.";
+			f.list_error->setText(Wt::WString::fromUTF8(refused.sentence));
+		}
+		const auto from = parse_iso_day(m_assign.from);
+		if(!from)
+		{
+			refused.on(f.from, schedule_refusal(schedule_error::bad_date));
+		}
+		if(!refused.sentence.empty())
+		{
+			report_form(refused.sentence);
+			return;
+		}
+
+		const auto done = m_db.assign(m_id, m_assign.ticked, *from);
+		if(!done)
+		{
+			switch(done.error().error)
+			{
+			case schedule_error::not_found:
+				schedule_gone(dialog);
+				return;
+			case schedule_error::not_a_student:
+			{
+				// All or nothing: drawn again without them, the others still
+				// ticked.
+				const auto uid = done.error().user_id;
+				std::erase(m_assign.ticked, uid);
+				redraw_form(&schedule_page::draw_assign_form);
+				report_form(person_name(m_deps.users, uid) + " is no longer a student. Nothing was assigned.");
+				return;
+			}
+			default:
+				report_form(schedule_refusal(done.error().error));
+				return;
+			}
+		}
+		const auto text = "Assigned " + count_of(static_cast<std::size_t>(*done), "student", "students") + ".";
+		if(!in_popup())
+		{
+			go_to(schedule_path(m_id), text, "attendance-assign-open", nullptr);
+			return;
+		}
+		rebuild();
+		if(m_assign_open != nullptr)
+		{
+			m_dialog->return_focus_to(*m_assign_open);
+		}
+		m_dialog->close();
+		announce(text);
+	}
+
+	void schedule_page::draw_change_form(Wt::WContainerWidget* holder)
+	{
+		m_change_from = add_typed_field(holder, "attendance-assigned-from", "Measured from", "date", m_change.from);
+		auto* const actions = ui::add_form_actions(holder);
+		add_cancel(actions, in_popup(), schedule_path(m_id));
+		auto* const save = ui::add_button(actions, "Save", ui::button_kind::primary, "attendance-assigned-save");
+		save->clicked().connect([this] { save_change(); });
+	}
+
+	void schedule_page::open_change(long long uid)
+	{
+		if(!may_write(nullptr))
+		{
+			return;
+		}
+		if(!m_db.find(m_id).has_value())
+		{
+			schedule_gone(nullptr);
+			return;
+		}
+		const auto assigned = m_db.assignments_of(m_id);
+		const auto found    = std::ranges::find(assigned, uid, &assignment::user_id);
+		if(found == assigned.end())
+		{
+			assignment_gone(nullptr);
+			return;
+		}
+		m_change = change_draft{.user_id = uid, .name = person_name(m_deps.users, uid), .from = iso_day(found->from)};
+		m_dialog->set_title(change_title(m_change.name));
+		draw_change_form(refill_popup());
+		m_dialog->open();
+		m_change_from.control->setFocus();
+	}
+
+	void schedule_page::save_change()
+	{
+		auto* const dialog = in_popup() ? m_dialog : nullptr;
+		if(!may_write(dialog))
+		{
+			return;
+		}
+		if(m_change_from.control == nullptr)
+		{
+			return;
+		}
+		m_change.from = text_of(m_change_from);
+		clear_field_error(m_change_from);
+		const auto from = parse_iso_day(m_change.from);
+		if(!from)
+		{
+			const auto why = schedule_refusal(schedule_error::bad_date);
+			set_field_error(m_change_from, why);
+			report_form(why);
+			return;
+		}
+		const auto changed = m_db.change_from(m_id, m_change.user_id, *from);
+		if(!changed)
+		{
+			switch(changed.error())
+			{
+			case schedule_error::not_found:
+				schedule_gone(dialog);
+				return;
+			case schedule_error::not_assigned:
+				assignment_gone(dialog);
+				return;
+			default:
+				report_form(schedule_refusal(changed.error()));
+				return;
+			}
+		}
+		const auto focus_id = assigned_id(m_change.user_id, "-change");
+		if(!in_popup())
+		{
+			go_to(schedule_path(m_id), "Saved.", focus_id, nullptr);
+			return;
+		}
+		rebuild();
+		if(auto* const target = findById(focus_id))
+		{
+			m_dialog->return_focus_to(*target);
+		}
+		m_dialog->close();
+		announce("Saved.");
+	}
+
+	ui::confirmation schedule_page::unassign_question(long long uid, const std::string& name,
+	                                                  const std::string& schedule)
+	{
+		return ui::confirmation{
+		  .question     = "Remove " + name + " from " + schedule + "?",
+		  .explanation  = "They are no longer measured against this schedule. Their attendance entries are not "
+		                  "touched.",
+		  .safe_label   = "Cancel",
+		  .action_label = "Remove",
+		  .action_kind  = ui::button_kind::destructive,
+		  .id           = std::string{unassign_id},
+		  .must_type    = std::nullopt,
+		  .on_confirm   = [this, uid](const std::string&) { unassign_confirmed(uid); },
+		  .on_cancel    = {},
+		  .details      = {}};
+	}
+
+	void schedule_page::unassign_pressed(long long uid)
+	{
+		if(!may_write(nullptr))
+		{
+			return;
+		}
+		const auto s = m_db.find(m_id);
+		if(!s.has_value())
+		{
+			schedule_gone(nullptr);
+			return;
+		}
+		const auto assigned = m_db.assignments_of(m_id);
+		if(std::ranges::find(assigned, uid, &assignment::user_id) == assigned.end())
+		{
+			assignment_gone(nullptr);
+			return;
+		}
+		auto* const opener = findById(assigned_id(uid, "-remove"));
+		if(!schedules_scripted() || opener == nullptr)
+		{
+			m_asking_unassign = uid;
+			rebuild();
+			return;
+		}
+		m_confirm->ask(unassign_question(uid, person_name(m_deps.users, uid), s->name), *opener);
+	}
+
+	void schedule_page::unassign_confirmed(long long uid)
+	{
+		m_asking_unassign = 0;
+		// Where the focus goes once the row has gone: the next row's
+		// Change…, else the section's heading; the summary when a refusal
+		// shows.
+		const auto focus_on = [this](const std::string& id) { focus_after_question(id, students_heading); };
+		if(!may_write(nullptr))
+		{
+			focus_on({});
+			return;
+		}
+		const auto name     = person_name(m_deps.users, uid);
+		const auto schedule = m_db.find(m_id).transform([](const schedule_entry& s) { return s.name; });
+		std::vector<named_assignment> rows;
+		for(const auto& a: m_db.assignments_of(m_id))
+		{
+			rows.push_back({.user_id = a.user_id, .name = person_name(m_deps.users, a.user_id), .from = a.from});
+		}
+		sort_by_name(rows);
+		std::string next;
+		if(const auto at = std::ranges::find(rows, uid, &named_assignment::user_id); at != rows.end())
+		{
+			if(const auto following = std::next(at); following != rows.end())
+			{
+				next = assigned_id(following->user_id, "-change");
+			}
+		}
+		const auto removed = m_db.unassign(m_id, uid);
+		if(!removed)
+		{
+			if(removed.error() == schedule_error::not_found)
+			{
+				schedule_gone(nullptr);
+			}
+			else
+			{
+				rebuild();
+				report(schedule_refusal(removed.error()));
+			}
+			focus_on({});
+			return;
+		}
+		rebuild();
+		announce("Removed " + name + " from " + schedule.value_or(m_name) + ".");
+		focus_on(next);
+	}
+
+	void schedule_page::assignment_gone(ui::modal_dialog* dialog)
+	{
+		close_toward_summary(dialog);
+		rebuild();
+		report(schedule_refusal(schedule_error::not_assigned));
 	}
 } // namespace attendance

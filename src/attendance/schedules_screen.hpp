@@ -41,6 +41,9 @@ namespace attendance
 		now_fn                                     now;
 		ui::actor_check                            check;
 		std::function<void(admin::carried_notice)> carry_notice;
+		// The signed-in account, the actor Assign students reads the roster
+		// as.
+		long long viewer{0};
 	};
 
 	schedules_deps schedules_deps_of(const render_context& ctx, now_fn now);

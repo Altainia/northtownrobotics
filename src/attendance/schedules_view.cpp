@@ -367,6 +367,8 @@ namespace attendance
 		case page::pattern:
 		case page::meeting_new:
 		case page::meeting:
+		case page::assign:
+		case page::student:
 		{
 			const auto found = schedules.find(which.schedule_id);
 			if(!found.has_value())
@@ -381,12 +383,19 @@ namespace attendance
 					return nullptr;
 				}
 			}
+			if(which.what == page::student)
+			{
+				const auto assigned = schedules.assignments_of(which.schedule_id);
+				if(std::ranges::find(assigned, which.user_id, &assignment::user_id) == assigned.end())
+				{
+					return nullptr;
+				}
+			}
 			heading    = found->name;
 			heading_id = std::string{schedule_heading_id};
 			break;
 		}
 		default:
-			// Drawn by later tasks; until then the 404.
 			return nullptr;
 		}
 
@@ -417,6 +426,11 @@ namespace attendance
 		case page::meeting:
 			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id, schedule_page::mode::meeting,
 			                                       which.meeting_id);
+		case page::assign:
+			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id, schedule_page::mode::assign);
+		case page::student:
+			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id, schedule_page::mode::student,
+			                                       which.user_id);
 		default:
 			return nullptr;
 		}

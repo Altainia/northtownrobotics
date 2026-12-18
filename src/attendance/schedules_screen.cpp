@@ -25,7 +25,8 @@ namespace attendance
 		                      .formats      = ctx.formats,
 		                      .now          = std::move(now),
 		                      .check        = ui::make_actor_check(ctx),
-		                      .carry_notice = ctx.carry_notice};
+		                      .carry_notice = ctx.carry_notice,
+		                      .viewer       = ctx.session.user_id};
 	}
 
 	void say_schedules_carried(attendance_frame& frame, Wt::WContainerWidget& root, const render_context& ctx)

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { letteringAdminClaimLinkFile, letteringAdminCredentials, serverDatabaseFile } from '../playwright.config';
-import { CLAIM_LINK, allowAttendanceEditing } from '../accounts';
+import { CLAIM_LINK, accountId, allowAttendanceEditing, createAccount, deleteAccountIfPresent } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm } from '../wt-helpers';
 import { expectToast, toast } from '../toasts';
@@ -299,6 +299,77 @@ test('without scripts a pattern is added in two steps', async ({ browser }) => {
   } finally {
     await plainContext.close();
     await deleteScheduleIfPresent(page, name);
+    await context.close();
+  }
+});
+
+test('a coach assigns a student from a date, changes it and removes them', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const stamp = Date.now().toString(36);
+  const name = `E2E lettering ${stamp}`;
+  const username = `e2elet${stamp}`;
+  const student = `Lettering Student ${stamp}`;
+  const { context, page } = await adminPage(browser);
+  try {
+    await createAccount(page, username, student, 'Student');
+    const uid = await accountId(page, username);
+    expect(uid).not.toBeNull();
+    await newSchedule(page, name);
+    await expect(page.locator('#attendance-students-heading')).toHaveText('Students');
+    await expect(page.locator('#attendance-students-empty')).toHaveText('No students are assigned yet.');
+
+    // Assign students…: the student ticked, from Feb 1, 2027.
+    const dialog = page.locator('dialog#attendance-schedule-dialog');
+    await clickSettled(page, '#attendance-assign-open');
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('#attendance-assign-list legend')).toHaveText('Students not yet assigned');
+    await expect(page.locator('#attendance-assign-from')).toHaveValue(chicagoDay(new Date()));
+    await expect(page.locator('#attendance-assign-from-hint')).toHaveText(
+      'Only meetings on or after this date count for the students ticked.',
+    );
+    await setForm(page, [
+      [`#attendance-assign-student-${uid}`, { checked: true }],
+      ['#attendance-assign-from', '2027-02-01'],
+    ]);
+    await clickSettled(page, '#attendance-assign-save');
+    await expect(dialog).toBeHidden();
+    await expectToast(page, 'Assigned 1 student.');
+    await expect(page.locator('#attendance-assign-open')).toBeFocused();
+    const row = page.locator(`#attendance-assigned-${uid}`);
+    await expect(row).toContainText(student);
+    await expect(row).toContainText('Feb 1, 2027');
+    await expect(page.locator(`#attendance-at-risk-${uid}`)).toBeVisible();
+
+    // Change… moves the from date.
+    await clickSettled(page, `#attendance-assigned-${uid}-change`);
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('#attendance-assigned-from')).toBeFocused();
+    await expect(page.locator('#attendance-assigned-from')).toHaveValue('2027-02-01');
+    await setForm(page, [['#attendance-assigned-from', '2027-03-01']]);
+    await clickSettled(page, '#attendance-assigned-save');
+    await expect(dialog).toBeHidden();
+    await expectToast(page, 'Saved.');
+    await expect(row).toContainText('Mar 1, 2027');
+    await expect(page.locator(`#attendance-assigned-${uid}-change`)).toBeFocused();
+
+    // Remove asks first, safe first; then the student leaves the figures.
+    const confirm = page.locator('dialog#attendance-schedule-confirm');
+    await clickSettled(page, `#attendance-assigned-${uid}-remove`);
+    await expect(confirm).toBeVisible();
+    await expect(confirm.getByRole('heading', { name: `Remove ${student} from ${name}?` })).toBeVisible();
+    await expect(page.locator('#attendance-assignment-remove-explanation')).toHaveText(
+      'They are no longer measured against this schedule. Their attendance entries are not touched.',
+    );
+    await expect(page.locator('#attendance-assignment-remove-safe')).toBeFocused();
+    await clickSettled(page, '#attendance-assignment-remove-action');
+    await expect(confirm).toBeHidden();
+    await expectToast(page, `Removed ${student} from ${name}.`);
+    await expect(page.locator('#attendance-students-empty')).toHaveText('No students are assigned yet.');
+    await expect(page.locator(`#attendance-at-risk-${uid}`)).toHaveCount(0);
+    await expect(page.locator('#attendance-students-heading')).toBeFocused();
+  } finally {
+    await deleteScheduleIfPresent(page, name);
+    await deleteAccountIfPresent(page, username);
     await context.close();
   }
 });

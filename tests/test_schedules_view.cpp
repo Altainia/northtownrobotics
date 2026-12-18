@@ -1113,3 +1113,328 @@ TEST_CASE("without scripts one meeting and its edit are pages, and Remove asks i
 		CHECK(text_of(*widget, "attendance-meetings-empty") == "There are no meetings yet.");
 	}
 }
+
+namespace
+{
+	long long mentor(record_fixture& r, const std::string& username, const std::string& name)
+	{
+		return r.fixture.users.create_user(username, name, auth::role::mentor, auth::actor::user(r.root))->user_id;
+	}
+
+	// The <tr> of a student in the Students table, as rendered.
+	std::string assigned_row(const std::string& html, long long uid)
+	{
+		const auto at = html.find(R"(id="attendance-assigned-)" + std::to_string(uid) + '"');
+		REQUIRE(at != std::string::npos);
+		const auto start = html.rfind("<tr", at);
+		const auto end   = html.find("</tr>", at);
+		return html.substr(start, end - start);
+	}
+} // namespace
+
+TEST_CASE("assign lists only Students not yet assigned, from today by default", "[schedules_view][students]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	const auto                 ana = student(f.r, "ana", "Ana");
+	const auto                 max = mentor(f.r, "max", "Max");
+	const auto                 id  = *f.schedules.create("Build season", "80");
+	REQUIRE(f.schedules.assign(id, {ana, f.r.ria}, 2026y / November / 1) == 2);
+
+	auto widget = f.open(attendance::schedule_path(id));
+	REQUIRE(widget != nullptr);
+	{
+		const auto html = render(*widget);
+		CHECK(html.find(R"(id="attendance-students")") != std::string::npos);
+		CHECK(text_of(*widget, "attendance-students-heading") == "Students");
+		CHECK(html.find("Students measured against Build season") != std::string::npos);
+		const auto ana_row = cells_of(assigned_row(html, ana));
+		REQUIRE(ana_row.size() == 3);
+		CHECK(ana_row[0] == "Ana");
+		CHECK(ana_row[1] == "Nov 1, 2026");
+		CHECK(html.find("the from date for Ana") != std::string::npos);
+		// By name: Ana before Ria.
+		CHECK(html.find(R"(id="attendance-assigned-)" + std::to_string(ana) + '"') <
+		      html.find(R"(id="attendance-assigned-)" + std::to_string(f.r.ria) + '"'));
+		CHECK(html.find(R"(id="attendance-assign-open")") != std::string::npos);
+	}
+
+	page_of(*widget).open_assign_for_test();
+	auto* const dialog = find_by_id<ui::modal_dialog>(*widget, "attendance-schedule-dialog");
+	REQUIRE(dialog != nullptr);
+	REQUIRE(dialog->is_open());
+	const auto form = render(*dialog);
+	CHECK(form.find(R"(id="attendance-assign-list")") != std::string::npos);
+	CHECK(form.find("Students not yet assigned") != std::string::npos);
+	CHECK(form.find(R"(id="attendance-assign-student-)" + std::to_string(f.r.sam) + '"') != std::string::npos);
+	for(const auto other: {ana, f.r.ria, max, f.r.coach, f.r.root})
+	{
+		CHECK(form.find(R"(id="attendance-assign-student-)" + std::to_string(other) + '"') == std::string::npos);
+	}
+	CHECK(f.value_of(*widget, "attendance-assign-from") == "2026-11-26");
+	CHECK(attribute_of(*widget, "attendance-assign-from", "type") == "date");
+	CHECK(text_of(*widget, "attendance-assign-from-hint") ==
+	      "Only meetings on or after this date count for the students ticked.");
+	CHECK(attribute_of(*widget, "attendance-assign-from", "aria-describedby").find("attendance-assign-from-hint") !=
+	      std::string::npos);
+	CHECK(form.find(R"(id="attendance-schedule-cancel")") < form.find(R"(id="attendance-assign-save")"));
+}
+
+TEST_CASE("assigning ticked students with one from date", "[schedules_view][students]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	schedules_fixture           f;
+	const auto                  id = *f.schedules.create("Build season", "80");
+	REQUIRE(f.schedules.add_meeting(id, attendance::meeting{.day = 2027y / February / 3, .start = 15h, .end = 18h}));
+	auto widget = f.open(attendance::schedule_path(id));
+	REQUIRE(widget != nullptr);
+	CHECK(text_of(*widget, "attendance-students-empty") == "No students are assigned yet.");
+	auto& page = page_of(*widget);
+
+	// None ticked is refused on the list.
+	page.open_assign_for_test();
+	page.assign_for_test();
+	CHECK(text_of(*widget, "attendance-assign-list-error") == "Choose at least one student.");
+	CHECK(f.schedules.assignments_of(id).empty());
+
+	page.tick_student_for_test(f.r.sam, true);
+	page.set_from_for_test("2027-02-01");
+	page.assign_for_test();
+	const auto assigned = f.schedules.assignments_of(id);
+	REQUIRE(assigned.size() == 1);
+	CHECK(assigned[0] == attendance::assignment{.user_id = f.r.sam, .from = 2027y / February / 1});
+	CHECK(toasts.said() == "Assigned 1 student.");
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "attendance-schedule-dialog")->is_open());
+	const auto html = render(*widget);
+	CHECK(html.find(R"(id="attendance-at-risk-)" + std::to_string(f.r.sam) + '"') != std::string::npos);
+	CHECK(cells_of(assigned_row(html, f.r.sam))[1] == "Feb 1, 2027");
+
+	// Several at once.
+	const auto ana = student(f.r, "ana", "Ana");
+	page.open_assign_for_test();
+	page.tick_student_for_test(ana, true);
+	page.tick_student_for_test(f.r.ria, true);
+	page.assign_for_test();
+	CHECK(toasts.said() == "Assigned 2 students.");
+	CHECK(f.schedules.assignments_of(id).size() == 3);
+
+	// Every student assigned: the list says so, and offers only Close.
+	page.open_assign_for_test();
+	const auto none = render(*find_by_id<ui::modal_dialog>(*widget, "attendance-schedule-dialog"));
+	CHECK(text_of(*widget, "attendance-assign-none") == "Every student is already assigned.");
+	CHECK(none.find(R"(id="attendance-assign-save")") == std::string::npos);
+	CHECK(none.find(R"(id="attendance-assign-from")") == std::string::npos);
+	CHECK(none.find(R"(id="attendance-assign-close")") != std::string::npos);
+}
+
+TEST_CASE("a student who stopped being one is named and nothing is assigned", "[schedules_view][students]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	const auto                 id     = *f.schedules.create("Build season", "80");
+	auto                       widget = f.open(attendance::schedule_path(id));
+	REQUIRE(widget != nullptr);
+	auto& page = page_of(*widget);
+	page.open_assign_for_test();
+	page.tick_student_for_test(f.r.sam, true);
+	page.tick_student_for_test(f.r.ria, true);
+	REQUIRE(f.r.fixture.users.change_role(f.r.sam, auth::role::mentor, auth::actor::user(f.r.root)) ==
+	        auth::admin_error::none);
+	page.assign_for_test();
+	CHECK(text_of(*widget, "attendance-schedule-dialog-summary") ==
+	      "Sam Student is no longer a student. Nothing was assigned.");
+	CHECK(f.schedules.assignments_of(id).empty());
+	CHECK(find_by_id<ui::modal_dialog>(*widget, "attendance-schedule-dialog")->is_open());
+}
+
+TEST_CASE("Change moves the from date and the figures follow", "[schedules_view][students]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	schedules_fixture           f;
+	const auto                  id = *f.schedules.create("Build season", "80");
+	REQUIRE(
+	  f.schedules.add_meeting(id, attendance::meeting{.day = 2026y / November / 16, .start = 15h, .end = 18h}));
+	REQUIRE(
+	  f.schedules.add_meeting(id, attendance::meeting{.day = 2026y / November / 30, .start = 15h, .end = 18h}));
+	attend(f.r, f.r.ria, 2026y / November / 16, 15h, 18h);
+	REQUIRE(f.schedules.assign(id, {f.r.ria}, 2026y / November / 1) == 1);
+
+	auto widget = f.open(attendance::schedule_path(id));
+	REQUIRE(widget != nullptr);
+	CHECK(cells_of(at_risk_row(render(*widget), f.r.ria))[1] == "100%");
+
+	auto& page = page_of(*widget);
+	page.open_change_for_test(f.r.ria);
+	auto* const dialog = find_by_id<ui::modal_dialog>(*widget, "attendance-schedule-dialog");
+	REQUIRE(dialog->is_open());
+	CHECK(f.value_of(*widget, "attendance-assigned-from") == "2026-11-01");
+	CHECK(attribute_of(*widget, "attendance-assigned-from", "type") == "date");
+	{
+		const auto form = render(*dialog);
+		CHECK(form.find(R"(id="attendance-schedule-cancel")") < form.find(R"(id="attendance-assigned-save")"));
+	}
+	type_into(*widget, "attendance-assigned-from", "2026-11-17");
+	page.save_change_for_test();
+	CHECK_FALSE(dialog->is_open());
+	CHECK(toasts.said() == "Saved.");
+	REQUIRE(f.schedules.assignments_of(id).size() == 1);
+	CHECK(f.schedules.assignments_of(id)[0].from == 2026y / November / 17);
+	const auto html = render(*widget);
+	CHECK(cells_of(at_risk_row(html, f.r.ria))[1] == "No meetings yet");
+	CHECK(cells_of(assigned_row(html, f.r.ria))[1] == "Nov 17, 2026");
+
+	// A date that does not read stays in the popup, on its field.
+	page.open_change_for_test(f.r.ria);
+	type_into(*widget, "attendance-assigned-from", "soon");
+	page.save_change_for_test();
+	CHECK(dialog->is_open());
+	CHECK(text_of(*widget, "attendance-assigned-from-error") == "Enter a date.");
+
+	// Removed in another tab: said, and the popup closes.
+	REQUIRE(f.schedules.unassign(id, f.r.ria));
+	type_into(*widget, "attendance-assigned-from", "2026-11-18");
+	page.save_change_for_test();
+	CHECK_FALSE(dialog->is_open());
+	CHECK(page.summary_text() == attendance::schedule_refusal(attendance::schedule_error::not_assigned));
+}
+
+TEST_CASE("Remove asks, then the student leaves the figures", "[schedules_view][students]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	schedules_fixture           f;
+	const auto                  ana = student(f.r, "ana", "Ana");
+	const auto                  id  = *f.schedules.create("Build season", "80");
+	REQUIRE(
+	  f.schedules.add_meeting(id, attendance::meeting{.day = 2026y / November / 16, .start = 15h, .end = 18h}));
+	REQUIRE(f.schedules.assign(id, {ana, f.r.ria}, 2026y / November / 1) == 2);
+
+	auto widget = f.open(attendance::schedule_path(id));
+	REQUIRE(widget != nullptr);
+	auto&       page    = page_of(*widget);
+	auto* const confirm = find_of_type<ui::confirm_popup>(*widget);
+	auto* const asked   = find_by_id<ui::modal_dialog>(*widget, "attendance-schedule-confirm");
+	REQUIRE(confirm != nullptr);
+	std::string focus;
+	asked->closed().connect([&focus, asked] { focus = asked->focus_after_for_test(); });
+
+	page.remove_student_for_test(ana);
+	CHECK(confirm->is_asking("attendance-assignment-remove"));
+	CHECK(render(*confirm).find("Remove Ana from Build season?") != std::string::npos);
+	CHECK(text_of(*widget, "attendance-assignment-remove-explanation") ==
+	      "They are no longer measured against this schedule. Their attendance entries are not touched.");
+	{
+		const auto html = render(*confirm);
+		CHECK(html.find(R"(id="attendance-assignment-remove-safe")") <
+		      html.find(R"(id="attendance-assignment-remove-action")"));
+	}
+	click(*widget, "attendance-assignment-remove-safe");
+	CHECK(f.schedules.assignments_of(id).size() == 2);
+
+	page.remove_student_for_test(ana);
+	click(*widget, "attendance-assignment-remove-action");
+	REQUIRE(f.schedules.assignments_of(id).size() == 1);
+	CHECK(toasts.said() == "Removed Ana from Build season.");
+	const auto html = render(*widget);
+	CHECK(html.find(R"(id="attendance-assigned-)" + std::to_string(ana) + '"') == std::string::npos);
+	CHECK(html.find(R"(id="attendance-at-risk-)" + std::to_string(ana) + '"') == std::string::npos);
+	CHECK(focus == "attendance-assigned-" + std::to_string(f.r.ria) + "-change");
+
+	// The last sends the focus to the section's heading.
+	page.remove_student_for_test(f.r.ria);
+	click(*widget, "attendance-assignment-remove-action");
+	CHECK(f.schedules.assignments_of(id).empty());
+	CHECK(focus == "attendance-students-heading");
+	CHECK(text_of(*widget, "attendance-students-empty") == "No students are assigned yet.");
+
+	// Refused under the question: the focus goes to the summary.
+	REQUIRE(f.schedules.assign(id, {ana}, 2026y / November / 1) == 1);
+	page.reload();
+	page.remove_student_for_test(ana);
+	REQUIRE(confirm->is_asking("attendance-assignment-remove"));
+	REQUIRE(f.r.fixture.users.change_role(f.r.coach, auth::role::student, auth::actor::user(f.r.root)) ==
+	        auth::admin_error::none);
+	click(*widget, "attendance-assignment-remove-action");
+	CHECK(page.summary_text() == "You can no longer manage schedules.");
+	CHECK(focus == "attendance-schedule-summary");
+	CHECK(f.schedules.assignments_of(id).size() == 1);
+}
+
+TEST_CASE("without scripts assign is a page and Remove asks in place", "[schedules_view][students]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication  app{environment};
+	schedules_fixture f;
+	const auto        id = *f.schedules.create("Build season", "80");
+	CHECK(f.open(attendance::assign_path(id + 1)) == nullptr);
+	CHECK(f.open(attendance::assigned_path(id, f.r.sam)) == nullptr);
+	{
+		auto       widget = f.open(attendance::schedule_path(id));
+		const auto html   = render(*widget);
+		const auto at     = html.find(R"(id="attendance-assign-open")");
+		REQUIRE(at != std::string::npos);
+		CHECK(html.substr(html.rfind('<', at), 2) == "<a");
+		CHECK(html.find(attendance::assign_path(id).substr(1) + '"') != std::string::npos);
+	}
+	{
+		auto widget = f.open(attendance::assign_path(id));
+		REQUIRE(widget != nullptr);
+		auto& page = page_of(*widget);
+		CHECK(find_by_id<Wt::WWidget>(*widget, "attendance-assign-list") != nullptr);
+		page.tick_student_for_test(f.r.sam, true);
+		page.set_from_for_test("2026-11-02");
+		page.assign_for_test();
+		REQUIRE(f.schedules.assignments_of(id).size() == 1);
+		CHECK(app.internalPath() == attendance::schedule_path(id));
+		REQUIRE(f.carried.has_value());
+		CHECK(f.carried->text == "Assigned 1 student.");
+		CHECK(f.carried->focus_id == "attendance-assign-open");
+	}
+	{
+		auto       widget = f.open(attendance::schedule_path(id));
+		const auto html   = render(*widget);
+		const auto at     = html.find(R"(id="attendance-assigned-)" + std::to_string(f.r.sam) + R"(-change")");
+		REQUIRE(at != std::string::npos);
+		CHECK(html.substr(html.rfind('<', at), 2) == "<a");
+		CHECK(html.find(attendance::assigned_path(id, f.r.sam).substr(1) + '"') != std::string::npos);
+	}
+	{
+		auto widget = f.open(attendance::assigned_path(id, f.r.sam));
+		REQUIRE(widget != nullptr);
+		auto& page = page_of(*widget);
+		CHECK(f.value_of(*widget, "attendance-assigned-from") == "2026-11-02");
+		type_into(*widget, "attendance-assigned-from", "2026-11-03");
+		page.save_change_for_test();
+		CHECK(f.schedules.assignments_of(id)[0].from == 2026y / November / 3);
+		CHECK(f.carried->text == "Saved.");
+		CHECK(f.carried->focus_id == "attendance-assigned-" + std::to_string(f.r.sam) + "-change");
+	}
+	{
+		auto  widget = f.open(attendance::schedule_path(id));
+		auto& page   = page_of(*widget);
+		page.remove_student_for_test(f.r.sam);
+		// In place, in the Students section, not in the popup.
+		CHECK_FALSE(find_of_type<ui::confirm_popup>(*widget)->is_open());
+		auto* const section = find_by_id<Wt::WWidget>(*widget, "attendance-students");
+		REQUIRE(section != nullptr);
+		const auto html   = render(*section);
+		const auto safe   = html.find(R"(id="attendance-assignment-remove-safe")");
+		const auto action = html.find(R"(id="attendance-assignment-remove-action")");
+		REQUIRE(safe != std::string::npos);
+		REQUIRE(action != std::string::npos);
+		CHECK(safe < action);
+		CHECK(html.substr(html.rfind('<', safe), html.find('>', safe) - html.rfind('<', safe)).find("autofocus") !=
+		      std::string::npos);
+		click(*widget, "attendance-assignment-remove-action");
+		CHECK(f.schedules.assignments_of(id).empty());
+		CHECK(text_of(*widget, "attendance-students-empty") == "No students are assigned yet.");
+	}
+}
