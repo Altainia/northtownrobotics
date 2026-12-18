@@ -53,6 +53,7 @@ namespace tasks
 		if(ends_with(word, "ies"))
 		{
 			add_form(forms, std::string{word.substr(0, word.size() - 3)} + "y");
+			add_form(forms, std::string{word.substr(0, word.size() - 1)});
 		}
 		else if(ends_with(word, "es"))
 		{

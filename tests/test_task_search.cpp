@@ -13,7 +13,7 @@ TEST_CASE("search: the query's spelling and the normalised text", "[task_search]
 	CHECK(tasks::search_text("**Zip-ties** (100) \xC3\x97"
 	                         "4") == "  zip ties    100  \xC3\x97"
 	                                 "4");
-	CHECK(tasks::word_forms("batteries") == Words{"batteries", "battery"});
+	CHECK(tasks::word_forms("batteries") == Words{"batteries", "battery", "batterie"});
 	CHECK(tasks::word_forms("glasses") == Words{"glasses", "glass", "glasse"});
 	CHECK(tasks::word_forms("wheels") == Words{"wheels", "wheel"});
 	CHECK(tasks::word_forms("battery") == Words{"battery", "batteries"});
@@ -127,7 +127,9 @@ TEST_CASE("search: empty and blank input, and counts", "[task_search]")
 
 TEST_CASE("search: forms of words ending in ies and es", "[task_search]")
 {
-	// "ty" is shorter than 3, so no "tie"-style form is derived from "ties".
-	CHECK(tasks::word_forms("ties") == Words{"ties"});
+	// "ty" is shorter than 3 and dropped, but the form without its "s" stays.
+	CHECK(tasks::word_forms("ties") == Words{"ties", "tie"});
+	CHECK(tasks::word_forms("pies") == Words{"pies", "pie"});
+	CHECK(tasks::match_task(tasks::parse_query("ties"), "Zip tie", "", "").matched);
 	CHECK(tasks::word_forms("boxes") == Words{"boxes", "box", "boxe"});
 }
