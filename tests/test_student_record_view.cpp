@@ -636,3 +636,92 @@ TEST_CASE("a coach's record without an assignment draws no card", "[student_reco
 	CHECK(render(*widget).find("lettering-card") == std::string::npos);
 	CHECK_FALSE(has(*widget, "lettering-" + std::to_string(unassigned)));
 }
+
+namespace
+{
+	// The `<details …>` tag of the disclosure with this id, from the first
+	// "<details" after its id up to the tag's end.
+	std::string details_tag(const std::string& html, const std::string& id)
+	{
+		const auto at = html.find("id=\"" + id + "\"");
+		REQUIRE(at != std::string::npos);
+		const auto start = html.find("<details", at);
+		REQUIRE(start != std::string::npos);
+		return html.substr(start, html.find('>', start) - start);
+	}
+} // namespace
+
+TEST_CASE("a student's own record folds their progress under Lettering requirements",
+          "[student_record_view][lettering]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	record_fixture             f;
+	f.seed();
+	const two_schedules s{f};
+	f.sign_in(f.sam, auth::role::student);
+	auto       widget = f.open_sam();
+	const auto html   = render(*widget);
+	const auto fold   = at_in(html, R"(id="lettering")");
+
+	CHECK(details_tag(html, "lettering").find("open") == std::string::npos);
+	CHECK(html.find("Lettering requirements", fold) != std::string::npos);
+	CHECK(html.find("Time after a sign-in that was never signed out counts as 0 until a coach fixes it. Ask a "
+	                "coach if one is wrong.") != std::string::npos);
+	CHECK(has(*widget, "lettering-note"));
+	CHECK(html.find("id=\"lettering-" + std::to_string(s.alpha) + "\"", fold) != std::string::npos);
+	CHECK(html.find("id=\"lettering-" + std::to_string(s.beta) + "\"", fold) != std::string::npos);
+	CHECK(html.find("lettering-standing") == std::string::npos);
+	CHECK(html.find("-correct-") == std::string::npos);
+	CHECK(html.substr(0, fold).find('%') == std::string::npos);
+}
+
+TEST_CASE("the student's Lettering requirements is closed on every render", "[student_record_view][lettering]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	record_fixture             f;
+	f.seed();
+	const two_schedules s{f};
+	f.sign_in(f.sam, auth::role::student);
+	auto days = f.open("/attendance/student/" + std::to_string(f.sam) + "/days");
+	REQUIRE(days != nullptr);
+	CHECK(details_tag(render(*days), "lettering").find("open") == std::string::npos);
+	// The second render, after the first one's mark_seen.
+	auto again = f.open("/attendance/student/" + std::to_string(f.sam) + "/days");
+	REQUIRE(again != nullptr);
+	CHECK(details_tag(render(*again), "lettering").find("open") == std::string::npos);
+}
+
+TEST_CASE("a student with no assignment sees no Lettering requirements", "[student_record_view][lettering]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	record_fixture             f;
+	f.seed();
+	attendance::schedule_db db{f.store, attendance::people_from(f.fixture.users)};
+	const auto              unassigned = *db.create("Alpha", "80");
+	(void)*db.add_meeting(unassigned,
+	                      attendance::meeting{.id = 0, .day = 2026y / November / 16, .start = 15h, .end = 18h});
+	f.sign_in(f.sam, auth::role::student);
+	auto       widget = f.open_sam();
+	const auto html   = render(*widget);
+	CHECK(html.find("id=\"lettering\"") == std::string::npos);
+	CHECK(html.find("Lettering requirements") == std::string::npos);
+}
+
+TEST_CASE("a coach opening the same record sees the coach's card, not the fold",
+          "[student_record_view][lettering]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	record_fixture             f;
+	f.seed();
+	const two_schedules s{f};
+	f.sign_in(f.coach, auth::role::coach);
+	auto       widget = f.open_sam();
+	const auto html   = render(*widget);
+	CHECK(html.find("Lettering requirements") == std::string::npos);
+	CHECK(html.find("id=\"lettering\"") == std::string::npos);
+	CHECK(has(*widget, "lettering-" + std::to_string(s.alpha)));
+}

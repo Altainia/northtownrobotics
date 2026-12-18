@@ -267,6 +267,35 @@ namespace attendance
 				{
 					build_lettering(now);
 				}
+				else if(own_record())
+				{
+					build_own_lettering(now);
+				}
+			}
+
+			// The student's own progress, folded: drawn closed on every
+			// render, never from the route, a toggle or the session, and
+			// with no standing, no Close / Can't reach words and no
+			// Correct… (card_viewer::student). Nothing without an
+			// assignment.
+			void build_own_lettering(sys_seconds now)
+			{
+				schedule_db schedules{m_store, people_from(m_users)};
+				const auto  cards = cards_for(schedules, m_store, m_student, card_viewer::student, now, m_zone, m_formats);
+				if(cards.empty())
+				{
+					return;
+				}
+				auto* const fold =
+				  ui::add_disclosure(m_host, "lettering", "record-lettering", "Lettering requirements", false);
+				for(const auto& in: cards)
+				{
+					add_lettering_card(fold, in, "h3");
+				}
+				auto* const note =
+				  ui::add_paragraph(fold, "Time after a sign-in that was never signed out counts as 0 until a "
+				                          "coach fixes it. Ask a coach if one is wrong.");
+				note->setId("lettering-note");
 			}
 
 			void build_lettering(sys_seconds now)
