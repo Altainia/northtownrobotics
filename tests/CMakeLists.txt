@@ -970,6 +970,16 @@ target_include_directories(test_visits PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_visits PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_visits)
 
+# test_lettering — a meeting's credit from the day's visits, the figures, the
+# standing and its boundaries, and the at-risk order.
+add_executable(test_lettering test_lettering.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/lettering.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp)
+target_include_directories(test_lettering PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_lettering PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_lettering)
+
 # test_form_field — add_password_field: the WPasswordEdit and its Show/Hide
 # toggle. form_field.cpp alone, because the helper depends on nothing else.
 add_executable(test_form_field test_form_field.cpp
