@@ -3144,3 +3144,9 @@ target_include_directories(test_draft_changes PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_draft_changes PRIVATE Catch2::Catch2WithMain Wt::Wt PkgConfig::CMARK)
 catch_discover_tests(test_draft_changes)
 
+
+# test_document_link_address — a team-document link's address rule; header-only, no Wt
+add_executable(test_document_link_address test_document_link_address.cpp)
+target_include_directories(test_document_link_address PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_document_link_address PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_document_link_address)

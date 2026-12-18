@@ -183,3 +183,12 @@ TEST_CASE("has_control_or_space finds any byte at or below 0x20, and DEL")
 	// Bytes above DEL (UTF-8) are not control bytes.
 	CHECK_FALSE(links::has_control_or_space("https://northtownrobotics.com/caf\xc3\xa9"));
 }
+
+TEST_CASE("document links: host_for_display reads the host a browser goes to", "[links]")
+{
+	CHECK(links::host_for_display("https://frc-manual.firstinspires.org/2027/manual.pdf") ==
+	      "frc-manual.firstinspires.org");
+	CHECK(links::host_for_display("HTTPS://User:pw@WWW.Example.org:8443/x") == "www.example.org");
+	CHECK(links::host_for_display("javascript:alert(1)").empty());
+	CHECK(links::host_for_display("/documents").empty());
+}
