@@ -1,11 +1,14 @@
 #pragma once
 
+#include <Wt/WAnchor.h>
 #include <Wt/WContainerWidget.h>
 
 #include <chrono>
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "attendance/attendance_routes.hpp"
 #include "attendance/team_clock.hpp"
@@ -44,6 +47,27 @@ namespace attendance
 	// account that no longer exists.
 	std::string person_name(auth::user_db& users, long long user_id);
 
+	// A row's header cell (th scope="row") holding a page link to `path`
+	// named `label`: a student in the coach table, a schedule in the list, a
+	// student in the at-risk table.
+	Wt::WAnchor* add_row_header_link(Wt::WContainerWidget* row, const std::string& path, const std::string& label);
+
+	// One tab of a row of view tabs: its id, words, path, and whether it is
+	// the page showing.
+	struct view_tab
+	{
+		std::string id, label, path;
+		bool        current{false};
+	};
+
+	// A row of view tabs (a <nav> named `aria_label`, drawn as the admin
+	// bar's tabs): each a page link a plain click follows in place, the
+	// current one aria-current="page". The frame's Students, Team by day and
+	// Schedules, and a schedule's Students and Dates. Returns the current
+	// tab's link, or nullptr when none is current.
+	Wt::WAnchor* add_view_tabs(Wt::WContainerWidget* parent, std::string_view aria_label,
+	                           const std::vector<view_tab>& tabs);
+
 	// The frame every attendance screen is drawn in: "Attendance" as the
 	// page's <h1>, optionally the three tabs, then a status region and a body.
 	class attendance_frame: public Wt::WContainerWidget
@@ -65,11 +89,19 @@ namespace attendance
 		status_region&        status() { return m_status; }
 		const status_region&  status() const { return m_status; }
 
+		// Whether the screen draws tabs of its own under the frame's (a
+		// schedule's Students and Dates). Then the frame's current tab is
+		// the current section, aria-current="true", and the screen's own
+		// tab is the page, as the admin bar's Content tab and its sub-tabs
+		// are; otherwise the frame's tab is the page.
+		void set_sub_tabs_drawn(bool drawn);
+
 		void report(const std::string& message) { m_status.report(message); }
 		void announce(const std::string& message) { m_status.announce(message); }
 
 	private:
 		Wt::WContainerWidget* m_body{nullptr};
+		Wt::WAnchor*          m_current_tab{nullptr};
 		status_region         m_status;
 	};
 

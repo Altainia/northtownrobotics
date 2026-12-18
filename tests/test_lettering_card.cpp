@@ -253,6 +253,82 @@ TEST_CASE("the standing pill is one drawing for the card and the at-risk table",
 	CHECK(pill->text().toUTF8() == attendance::standing_text(attendance::standing::close, f, 80));
 }
 
+TEST_CASE("Met is its own pill: solid, with a check the word carries", "[lettering_card]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	Wt::WContainerWidget       root;
+	const attendance::figures  f{.scheduled_so_far = 10h, .credited = 9h, .still_to_come = 1h};
+	REQUIRE(attendance::standing_of(f, 80) == attendance::standing::met);
+	auto* const pill = attendance::add_standing_pill(&root, attendance::standing::met, f, 80);
+	REQUIRE(pill != nullptr);
+	pill->setId("met-pill");
+	const auto html = render(root);
+	CHECK(html.find("lettering-standing-met") != std::string::npos);
+	const auto hidden = html.find(R"(aria-hidden="true")");
+	REQUIRE(hidden != std::string::npos);
+	const auto check = html.find("✓", hidden);
+	REQUIRE(check != std::string::npos);
+	CHECK(check < html.find("</span>", hidden));
+	CHECK(html.find("Met</span>") != std::string::npos);
+	// The check's own span holds the space, so plain text reads "✓ Met"
+	// while the accessible name (the hidden span left out) is "Met".
+	CHECK(html.find(R"(aria-hidden="true">✓ </span>Met)") != std::string::npos);
+
+	// No other standing carries the check.
+	Wt::WContainerWidget other;
+	attendance::add_standing_pill(&other, attendance::standing::on_track, f, 80);
+	CHECK(render(other).find("✓") == std::string::npos);
+}
+
+TEST_CASE("no pill or card says a student lettered", "[lettering_card]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	using attendance::standing;
+	const auto visible = [](const std::string& html) {
+		std::string text;
+		bool        in_tag = false;
+		for(const char c: html)
+		{
+			if(c == '<')
+			{
+				in_tag = true;
+			}
+			else if(c == '>')
+			{
+				in_tag = false;
+			}
+			else if(!in_tag)
+			{
+				text += c;
+			}
+		}
+		return text;
+	};
+	const attendance::figures ended{.scheduled_so_far = 10h, .credited = 9h};
+	const attendance::figures short_of{.scheduled_so_far = 10h, .credited = 1h};
+	for(const auto s: {standing::no_meetings, standing::cant_reach, standing::close, standing::on_track,
+	                   standing::met, standing::not_met})
+	{
+		for(const auto& f: {ended, short_of})
+		{
+			Wt::WContainerWidget root;
+			attendance::add_standing_pill(&root, s, f, 80);
+			const auto text = visible(render(root));
+			INFO(text);
+			CHECK(text.find("Lettered") == std::string::npos);
+			CHECK(text.find("letter") == std::string::npos);
+		}
+	}
+	Wt::WContainerWidget root;
+	auto                 in = input_for(three_meetings(), attendance::card_viewer::coach);
+	attendance::add_lettering_card(&root, in, "h3");
+	const auto text = visible(render(root));
+	CHECK(text.find("Lettered") == std::string::npos);
+	CHECK(text.find("letter") == std::string::npos);
+}
+
 TEST_CASE("an assignment from after the last meeting says so", "[lettering_card]")
 {
 	Wt::Test::WTestEnvironment environment;

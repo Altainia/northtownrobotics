@@ -12,6 +12,7 @@
 #include "display/date_format.hpp"
 #include "tasks/task_db.hpp"
 #include "widgets/actor_check.hpp"
+#include "widgets/attendance_notice.hpp"
 #include "widgets/form_switch.hpp"
 #include "widgets/status_region.hpp"
 
@@ -68,9 +69,15 @@ namespace tasks
 		// northtown_app's live value). `check` is the sign-in re-check every
 		// press runs first (ui::actor_check's call-site rule). `before_id`,
 		// when not 0, starts the list below that row id: the no-JavaScript
-		// older page.
+		// older page. `attendance` and `unseen_documents` are the bell's own
+		// sources (render_context::attendance_notices / unseen_documents),
+		// read at every rebuild and drawn as the "Attendance" and "Documents"
+		// groups at the top of the first page: notices, not rows, so no mark
+		// touches them, and they go as they do from the bell. Empty is none.
 		notifications_view(task_db& db, long long viewer_id, auth::user_db& users, const display::date_format& formats,
-		                   ui::actor_check check, std::function<void()> on_read = {}, long long before_id = 0);
+		                   ui::actor_check check, std::function<void()> on_read = {}, long long before_id = 0,
+		                   std::function<std::vector<attendance_notice>()> attendance       = {},
+		                   std::function<std::size_t()>                    unseen_documents = {});
 
 		// The element the last press sent focus to (by ui::focus_in_place),
 		// for tests: a row's mark button, or the heading.
@@ -81,10 +88,12 @@ namespace tasks
 		long long m_viewer_id{0};
 		// The long-lived object, never render_context — see the class
 		// comment above.
-		auth::user_db&              m_users;
-		const display::date_format& m_formats;
-		ui::actor_check             m_check;
-		std::function<void()>       m_on_read;
+		auth::user_db&                                  m_users;
+		const display::date_format&                     m_formats;
+		ui::actor_check                                 m_check;
+		std::function<void()>                           m_on_read;
+		std::function<std::vector<attendance_notice>()> m_attendance;
+		std::function<std::size_t()>                    m_unseen_documents;
 		// Where the page starts (0, the newest), and the oldest row id loaded
 		// (0 before the first load): a rebuild loads every row in between,
 		// so a mark never drops the list back to its first 50.
@@ -111,6 +120,10 @@ namespace tasks
 		// or an empty-state sentence, Mark all as read when anything is
 		// unread, and Show older when there is more below.
 		void rebuild();
+		// The Attendance and Documents groups, each only when it has a row,
+		// at the top of the body; nothing on an older page, which would
+		// repeat them. Answers whether it drew any.
+		bool add_notices();
 		void mark_all_read();
 		// Marks one row read or unread, rebuilds, and moves focus to that
 		// row's new button if it is still shown, else the next row's, else

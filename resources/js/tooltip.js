@@ -116,7 +116,11 @@
   // Documents' grips and Move arrows, Accounts' Set up) as often as not, and
   // the box clipped a tooltip that ran past its edge, or cut it off below
   // its last row. Without JavaScript the stylesheet's placement stands.
-  var PLACED = '.icon-button, .icon-link';
+  // Of the tooltips that are not an icon control's, only the two charts'
+  // bars (Team by day's, .chart-frame; the lettering chart's) are placed:
+  // the year calendar's squares are .tooltip-link too and keep the
+  // stylesheet's placement.
+  var PLACED = '.icon-button, .icon-link, .chart-frame .tooltip-link, .lettering-chart-block .tooltip-holder';
 
   function pin(button) {
     if (pinned && pinned !== button) unpin();
@@ -274,7 +278,10 @@
   // it. Only the controls that can be showing one are asked.
   var SHOWN =
     '.icon-button:is(:hover, :focus-visible), .icon-link:is(:hover, :focus-visible), ' +
+    '.chart-frame .tooltip-link:is(:hover, :focus-visible), ' +
+    '.lettering-chart-block .tooltip-holder:is(:hover, :focus-within), ' +
     '[data-help-button][aria-expanded="true"]';
+  window.ntrTooltip = { PLACED: PLACED, SHOWN: SHOWN };
   function placeShown() {
     var controls = document.querySelectorAll(SHOWN);
     for (var i = 0; i < controls.length; ++i) place(controls[i]);

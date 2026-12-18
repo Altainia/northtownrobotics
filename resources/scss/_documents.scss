@@ -272,10 +272,8 @@
 // The add and edit form (documents_admin.cpp's document_form): the roles a
 // fieldset of five boxes, each with its label beside it; the choice of a file
 // or a link the same kind of fieldset, first in the form.
-.documents-roles,
-.documents-source {
+%documents-fieldset {
   border: 0;
-  margin: v.$space-md 0 0;
   padding: 0;
 
   legend {
@@ -285,8 +283,19 @@
   }
 }
 
+.documents-roles {
+  @extend %documents-fieldset;
+  margin: v.$space-md 0 0;
+}
+
+// First in the form, so no space above it; its two choices on one line.
 .documents-source {
-  margin-top: 0;
+  @extend %documents-fieldset;
+  margin: 0;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: v.$space-xs v.$space-lg;
 }
 
 .documents-role-option {

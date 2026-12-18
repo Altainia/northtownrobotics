@@ -281,12 +281,7 @@ namespace attendance
 					auto* const tr = ui::add_row(m_tbody);
 					tr->setId("attendance-row-" + id);
 					tr->setStyleClass("attendance-row");
-					auto* const name_cell = tr->addNew<Wt::WContainerWidget>();
-					name_cell->setHtmlTagName("th");
-					name_cell->setAttributeValue("scope", "row");
-					auto* const name = name_cell->addNew<Wt::WAnchor>(ui::page_link(record_path(row.id, m_carried)));
-					name->setId("attendance-name-" + id);
-					ui::set_plain_text(name, row.name);
+					add_row_header_link(tr, record_path(row.id, m_carried), row.name)->setId("attendance-name-" + id);
 					ui::add_cell(tr, total_hours_text(row.sum.hours, row.sum.unknown_days))->setId("attendance-hours-" + id);
 					ui::add_cell(tr, std::to_string(row.sum.days))->setId("attendance-days-" + id);
 					ui::add_cell(tr, std::to_string(row.sum.unknown_days))->setId("attendance-unknown-" + id);

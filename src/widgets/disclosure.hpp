@@ -124,6 +124,23 @@ namespace ui
 		return holder != nullptr ? dynamic_cast<Wt::WText*>(holder->resolveWidget("suffix")) : nullptr;
 	}
 
+	// The suffix slot of the disclosure whose content is `body`, given to a
+	// container the caller fills with more than words (a schedule's At risk
+	// counts, each a pill): shown, inline (a <span>). The disclosure must have
+	// been made with a hidden suffix, which only reserves the slot: its words
+	// are dropped. nullptr when there is none.
+	inline Wt::WContainerWidget* disclosure_suffix_box(Wt::WContainerWidget* body)
+	{
+		auto* const holder = body != nullptr ? dynamic_cast<Wt::WTemplate*>(body->parent()) : nullptr;
+		if(holder == nullptr || holder->resolveWidget("suffix") == nullptr)
+		{
+			return nullptr;
+		}
+		auto box = std::make_unique<Wt::WContainerWidget>();
+		box->setInline(true);
+		return holder->bindWidget("suffix", std::move(box));
+	}
+
 	// Draws the disclosure whose content is `body` (add_disclosure's
 	// result) open or closed from now on: its markup set again, the summary
 	// and the content kept. For a page without JavaScript, whose next

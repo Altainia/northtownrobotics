@@ -32,10 +32,13 @@ namespace attendance
 	std::unique_ptr<Wt::WWidget> make_schedules_view(const render_context& ctx, const route& r, now_fn now = {});
 
 	// The name-and-threshold form, in the popup or on its page: "Name"
-	// (#attendance-schedule-name) and "Share of scheduled time needed to
-	// letter (%)" (#attendance-schedule-threshold, inputmode numeric). The
-	// caller adds the actions. The error elements are the fields' own
-	// (<id>-error), for mark_schedule_refusal.
+	// (#attendance-schedule-name) and "Attendance required (% of scheduled
+	// time)" (#attendance-schedule-threshold, a number field 1 to 100, read
+	// by threshold_from as before). `parent` holds the form alone: it is
+	// tracked as #attendance-schedule-form (ui::track_dirty), and the caller
+	// adds the actions, its Save following that form (follow_schedule_form).
+	// The error elements are the fields' own (<id>-error), for
+	// mark_schedule_refusal.
 	struct schedule_form_fields
 	{
 		Wt::WLineEdit* name{nullptr};
@@ -44,6 +47,12 @@ namespace attendance
 		Wt::WText*     threshold_error{nullptr};
 	};
 	schedule_form_fields add_schedule_form(Wt::WContainerWidget* parent, const std::string& name, int threshold);
+
+	inline constexpr std::string_view schedule_form_id = "attendance-schedule-form";
+
+	// `save` (Create schedule or Save) is disabled while the form holds no
+	// change, and reads `label` (ui::follow_dirty).
+	void follow_schedule_form(Wt::WPushButton* save, std::string_view label);
 
 	// Clears both fields' errors, marks the field a refusal is about (a name's
 	// on Name, a threshold's on the threshold; anything else on neither) and

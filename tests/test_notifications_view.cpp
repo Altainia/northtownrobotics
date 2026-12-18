@@ -27,8 +27,11 @@
 #include "tasks/notifications_view.hpp"
 #include "tasks/task_db.hpp"
 #include "tasks_test_fixture.hpp"
+#include "widgets/attendance_notice.hpp"
 #include "widgets/date_text.hpp"
+#include "widgets/document_notice.hpp"
 #include "widgets/form_checkbox.hpp"
+#include "widgets/page_link.hpp"
 #include "zone_scope.hpp"
 #include "toast_capture.hpp"
 
@@ -1171,4 +1174,162 @@ TEST_CASE("before_id starts the page below that id", "[notifications_view]")
 	auto* const newest = dynamic_cast<Wt::WAnchor*>(find_by_id(&view, "notifications-newest"));
 	REQUIRE(newest != nullptr);
 	CHECK(newest->link().url() == app.bookmarkUrl("/notifications"));
+}
+
+namespace
+{
+	std::vector<attendance_notice> one_forgotten_day()
+	{
+		return {attendance_notice{
+		  .date_iso = "2026-12-17",
+		  .sentence = "You didn't sign out on Thursday, December 17. Ask a coach to add your departure time.",
+		  .href     = "/attendance/student/99#day-2026-12-17"}};
+	}
+
+	const Wt::WAnchor* anchor_by_id(Wt::WWidget* root, const std::string& id)
+	{
+		return dynamic_cast<const Wt::WAnchor*>(find_by_id(root, id));
+	}
+} // namespace
+
+TEST_CASE("an attendance notice heads the page in its own group, worded and linked as in the bell",
+          "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"notifications-attendance"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	tasks::notifications_view view{
+	  db, 99, users, default_formats, live_actor(), {}, 0, one_forgotten_day, [] { return std::size_t{0}; }};
+
+	auto* const heading = find_by_id(&view, "notifications-attendance-heading");
+	REQUIRE(heading != nullptr);
+	CHECK(render(*heading).find("<h2") != std::string::npos);
+	CHECK(render(*heading).find("Attendance") != std::string::npos);
+
+	const auto* const link = anchor_by_id(&view, "notifications-attendance-2026-12-17");
+	REQUIRE(link != nullptr);
+	CHECK(link->text().toUTF8() == one_forgotten_day().front().sentence);
+	CHECK(link->link().url() == one_forgotten_day().front().href);
+
+	// Not a task row, so the page is not empty, and there is nothing to mark.
+	CHECK(find_by_id(&view, "notifications-empty") == nullptr);
+	CHECK(find_by_id(&view, "notifications-documents-heading") == nullptr);
+	CHECK(find_by_id(&view, "notifications-mark-all") == nullptr);
+}
+
+TEST_CASE("the documents notice follows Attendance and comes before every task group", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"notifications-documents"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
+	REQUIRE(actor.has_value());
+	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
+	db.set_watching(99, id, true);
+	REQUIRE(db.post_comment(id, actor->user_id, "started on this", {}) != 0);
+
+	tasks::notifications_view view{
+	  db, 99, users, default_formats, live_actor(), {}, 0, one_forgotten_day, [] { return std::size_t{2}; }};
+
+	auto* const heading = find_by_id(&view, "notifications-documents-heading");
+	REQUIRE(heading != nullptr);
+	CHECK(render(*heading).find("<h2") != std::string::npos);
+	CHECK(render(*heading).find("Documents") != std::string::npos);
+
+	const auto* const link = anchor_by_id(&view, "notifications-documents-row");
+	REQUIRE(link != nullptr);
+	CHECK(link->text().toUTF8() == document_notice_sentence(2));
+	CHECK(link->link().url() == ui::page_link("/documents").url());
+
+	const auto html       = render(view);
+	const auto attendance = html.find("notifications-attendance-heading");
+	const auto documents  = html.find("notifications-documents-heading");
+	const auto task_group = html.find("notification-group-" + std::to_string(id));
+	REQUIRE(attendance != std::string::npos);
+	REQUIRE(documents != std::string::npos);
+	REQUIRE(task_group != std::string::npos);
+	CHECK(attendance < documents);
+	CHECK(documents < task_group);
+}
+
+TEST_CASE("with no attendance or documents notice neither group is drawn", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"notifications-no-notices"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	tasks::notifications_view view{db,
+	                               99,
+	                               users,
+	                               default_formats,
+	                               live_actor(),
+	                               {},
+	                               0,
+	                               [] { return std::vector<attendance_notice>{}; },
+	                               [] { return std::size_t{0}; }};
+
+	CHECK(find_by_id(&view, "notifications-attendance-heading") == nullptr);
+	CHECK(find_by_id(&view, "notifications-documents-heading") == nullptr);
+	CHECK(find_by_id(&view, "notifications-empty") != nullptr);
+}
+
+TEST_CASE("Mark all as read leaves the notices drawn", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"notifications-notices-mark-all"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, auth::actor::system());
+	REQUIRE(actor.has_value());
+	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
+	db.set_watching(99, id, true);
+	REQUIRE(db.post_comment(id, actor->user_id, "started on this", {}) != 0);
+
+	tasks::notifications_view view{
+	  db, 99, users, default_formats, live_actor(), {}, 0, one_forgotten_day, [] { return std::size_t{1}; }};
+
+	auto* const mark_all = dynamic_cast<Wt::WPushButton*>(find_by_id(&view, "notifications-mark-all"));
+	REQUIRE(mark_all != nullptr);
+	mark_all->clicked().emit(Wt::WMouseEvent{});
+
+	CHECK(db.unread_count(99) == 0);
+	CHECK(anchor_by_id(&view, "notifications-attendance-2026-12-17") != nullptr);
+	CHECK(anchor_by_id(&view, "notifications-documents-row") != nullptr);
+	// The task rows are gone, but the notices are not: the page is not empty.
+	CHECK(find_by_id(&view, "notifications-empty") == nullptr);
+}
+
+TEST_CASE("an older page (no JavaScript) does not repeat the notices", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"notifications-notices-older"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	tasks::notifications_view view{
+	  db, 99, users, default_formats, live_actor(), {}, 12345, one_forgotten_day, [] { return std::size_t{1}; }};
+
+	CHECK(find_by_id(&view, "notifications-attendance-heading") == nullptr);
+	CHECK(find_by_id(&view, "notifications-documents-heading") == nullptr);
 }

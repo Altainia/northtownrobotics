@@ -48,6 +48,35 @@ namespace attendance
 		return "The schedule could not be saved. Try again in a moment.";
 	}
 
+	std::string nothing_to_add_sentence(int overlapping, int in_clock_gap)
+	{
+		if(in_clock_gap <= 0)
+		{
+			return schedule_refusal(schedule_error::nothing_to_add);
+		}
+		if(overlapping <= 0)
+		{
+			return "No meetings to add: every date falls in the hour the clocks skip.";
+		}
+		const auto overlap =
+		  overlapping == 1 ? std::string{"1 date overlaps"} : std::to_string(overlapping) + " dates overlap";
+		const auto gap = std::to_string(in_clock_gap) + (in_clock_gap == 1 ? " falls" : " fall");
+		return "No meetings to add: " + overlap + " a meeting already in the schedule and " + gap +
+		       " in the hour the clocks skip.";
+	}
+
+	bool month_drawn_open(std::chrono::year_month month, std::chrono::year_month_day today)
+	{
+		const std::chrono::year_month this_month{today.year(), today.month()};
+		if(month == this_month)
+		{
+			return true;
+		}
+		const std::chrono::year_month_day week_end{std::chrono::sys_days{today} + std::chrono::days{6}};
+		return month == this_month + std::chrono::months{1} &&
+		       std::chrono::year_month{week_end.year(), week_end.month()} == month;
+	}
+
 	std::expected<std::string, schedule_error> schedule_name_from(std::string_view typed)
 	{
 		std::string collapsed;
@@ -171,7 +200,6 @@ namespace attendance
 	std::expected<pattern_plan, schedule_error> plan_pattern(const pattern& p, const std::vector<meeting>& existing,
 	                                                         const time_zone* zone)
 	{
-		using std::chrono::days;
 		using std::chrono::sys_days;
 		if(p.days.empty())
 		{
@@ -195,8 +223,29 @@ namespace attendance
 		{
 			return std::unexpected(schedule_error::pattern_too_long);
 		}
+		auto plan = tally_pattern(p, existing, zone);
+		if(plan.to_add.empty())
+		{
+			return std::unexpected(schedule_error::nothing_to_add);
+		}
+		if(existing.size() + plan.to_add.size() > meetings_per_schedule_max)
+		{
+			return std::unexpected(schedule_error::too_many_meetings);
+		}
+		return plan;
+	}
+
+	pattern_plan tally_pattern(const pattern& p, const std::vector<meeting>& existing, const time_zone* zone)
+	{
+		using std::chrono::days;
+		using std::chrono::sys_days;
 		pattern_plan plan;
-		for(auto d = first; d <= last; d += days{1})
+		if(!p.first.ok() || !p.last.ok())
+		{
+			return plan;
+		}
+		const sys_days last{p.last};
+		for(auto d = sys_days{p.first}; d <= last; d += days{1})
 		{
 			if(!p.days.contains(std::chrono::weekday{d}))
 			{
@@ -214,14 +263,6 @@ namespace attendance
 				continue;
 			}
 			plan.to_add.push_back(m);
-		}
-		if(plan.to_add.empty())
-		{
-			return std::unexpected(schedule_error::nothing_to_add);
-		}
-		if(existing.size() + plan.to_add.size() > meetings_per_schedule_max)
-		{
-			return std::unexpected(schedule_error::too_many_meetings);
 		}
 		return plan;
 	}

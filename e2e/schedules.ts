@@ -28,8 +28,33 @@ export async function newSchedule(page: Page, name: string): Promise<string> {
   return id;
 }
 
-/** One meeting through the schedule page's Add meeting… popup. The page is on the schedule. */
+/**
+ * A schedule's Students or Dates tab, pressed unless it is the one showing.
+ * The page is on the schedule.
+ */
+export async function scheduleTab(page: Page, which: 'students' | 'dates') {
+  const tab = page.locator(`#attendance-schedule-tab-${which}`);
+  if ((await tab.getAttribute('aria-current')) !== 'page') {
+    await clickSettled(page, `#attendance-schedule-tab-${which}`);
+  }
+  await expect(tab).toHaveAttribute('aria-current', 'page');
+}
+
+// Opens one of a schedule page's folds (At risk, `attendance-at-risk-fold`, or
+// a month, `attendance-meetings-<yyyy>-<mm>-fold`) by its summary, as a person
+// does, when it is drawn closed. With or without scripts: a <details> opens in
+// the browser.
+export async function openScheduleFold(page: Page, foldId: string) {
+  const details = page.locator(`#${foldId} > details`);
+  if ((await details.getAttribute('open')) === null) {
+    await page.locator(`#${foldId} > details > summary`).click();
+  }
+  await expect(details).toHaveAttribute('open', /.*/);
+}
+
+/** One meeting through the Dates tab's Add one meeting… popup. The page is on the schedule. */
 export async function addMeeting(page: Page, day: string, start: string, end: string) {
+  await scheduleTab(page, 'dates');
   const dialog = page.locator('dialog#attendance-schedule-dialog');
   await clickSettled(page, '#attendance-meeting-new-open');
   await expect(dialog).toBeVisible();
@@ -44,8 +69,9 @@ export async function addMeeting(page: Page, day: string, start: string, end: st
   await expectToast(page, 'Added the meeting.');
 }
 
-/** Assigns one student from `from` through Assign students…. The page is on the schedule. */
+/** Assigns one student from `from` through the Students tab's Assign students…. The page is on the schedule. */
 export async function assignStudent(page: Page, studentId: string, from: string) {
+  await scheduleTab(page, 'students');
   const dialog = page.locator('dialog#attendance-schedule-dialog');
   await clickSettled(page, '#attendance-assign-open');
   await expect(dialog).toBeVisible();

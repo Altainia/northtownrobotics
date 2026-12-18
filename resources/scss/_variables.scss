@@ -41,6 +41,11 @@ $pill-off-ink:    #4a4752;
 $pill-off-tint:   #ebe9ef;
 $pill-draft-ink:  #7a4300;
 $pill-draft-tint: #fde6c6;
+// A lettering standing of Met (_lettering.scss): a solid green pill with white
+// words and a check, so it reads apart from On track's pale green. The word
+// carries the standing; the fill and the check repeat it.
+$standing-met-ink:  #ffffff;
+$standing-met-fill: #1f6f3a;
 // The changes view (_changes.scss): removed words struck through on a red tint,
 // added words underlined on a green tint. The strike and the underline carry
 // the meaning, with a hidden "removed:" / "added:"; the colour only repeats it.
@@ -164,6 +169,8 @@ $dark-pill-off-ink:    #d4d1dc;
 $dark-pill-off-tint:   #34313d;
 $dark-pill-draft-ink:  #f3c98a;
 $dark-pill-draft-tint: #42300f;
+$dark-standing-met-ink:  #f4fbf6;
+$dark-standing-met-fill: #23683a;
 $dark-diff-removed-ink:  #ffb8b2;
 $dark-diff-removed-tint: #4a1c1a;
 $dark-diff-added-ink:    #a6e8b9;
@@ -359,6 +366,8 @@ $pair-holding-up:     contrast.ensure-contrast($size-body, false, $holding-up-in
 $pair-pill-live:      contrast.ensure-contrast($size-body, false, $pill-live-ink, $pill-live-tint);
 $pair-pill-off:       contrast.ensure-contrast($size-body, false, $pill-off-ink, $pill-off-tint);
 $pair-pill-draft:     contrast.ensure-contrast($size-body, false, $pill-draft-ink, $pill-draft-tint);
+// Met's solid pill: white words on green.
+$pair-standing-met:   contrast.ensure-contrast($size-body, false, $standing-met-ink, $standing-met-fill);
 // The changes view's runs, each its words on its own tint.
 $pair-diff-removed:   contrast.ensure-contrast($size-body, false, $diff-removed-ink, $diff-removed-tint);
 $pair-diff-added:     contrast.ensure-contrast($size-body, false, $diff-added-ink, $diff-added-tint);
@@ -368,6 +377,8 @@ $pair-diff-added:     contrast.ensure-contrast($size-body, false, $diff-added-in
 // the same darker ink everywhere on the timeline, which only gains on the page.
 $pair-timeline-today:       contrast.ensure-contrast($size-body, false, $brand-ink, $timeline-today-tint);
 $pair-focus-timeline-today: contrast.ensure-contrast($size-large, false, $ink, $timeline-today-tint);
+// Body text on the tint: a schedule's row for today (_lettering.scss).
+$pair-body-timeline-today:  contrast.ensure-contrast($size-body, false, $ink, $timeline-today-tint);
 // An unhandled inbox row the viewer has not opened (_admin.scss .inbox-row-new),
 // on its tint: the row's text and bold subject, and the New tag's word and
 // outline (body-inbox-new); the subject link (link-inbox-new,
@@ -507,10 +518,12 @@ $pair-dark-holding-up:     contrast.ensure-contrast($size-body, false, $dark-hol
 $pair-dark-pill-live:      contrast.ensure-contrast($size-body, false, $dark-pill-live-ink, $dark-pill-live-tint);
 $pair-dark-pill-off:       contrast.ensure-contrast($size-body, false, $dark-pill-off-ink, $dark-pill-off-tint);
 $pair-dark-pill-draft:     contrast.ensure-contrast($size-body, false, $dark-pill-draft-ink, $dark-pill-draft-tint);
+$pair-dark-standing-met:   contrast.ensure-contrast($size-body, false, $dark-standing-met-ink, $dark-standing-met-fill);
 $pair-dark-diff-removed:   contrast.ensure-contrast($size-body, false, $dark-diff-removed-ink, $dark-diff-removed-tint);
 $pair-dark-diff-added:     contrast.ensure-contrast($size-body, false, $dark-diff-added-ink, $dark-diff-added-tint);
 $pair-dark-timeline-today:       contrast.ensure-contrast($size-body, false, $dark-link, $dark-timeline-today-tint);
 $pair-dark-focus-timeline-today: contrast.ensure-contrast($size-large, false, $dark-focus, $dark-timeline-today-tint);
+$pair-dark-body-timeline-today:  contrast.ensure-contrast($size-body, false, $dark-text, $dark-timeline-today-tint);
 $pair-dark-body-inbox-new:         contrast.ensure-contrast($size-body, false, $dark-text, $dark-inbox-new-tint);
 $pair-dark-link-inbox-new:         contrast.ensure-contrast($size-body, false, $dark-link, $dark-inbox-new-tint);
 $pair-dark-focus-inbox-new:        contrast.ensure-contrast($size-large, false, $dark-focus, $dark-inbox-new-tint);
@@ -604,7 +617,7 @@ $color-ui-border:   shared-fg('border', $pair-ui-border, $pair-ui-border-surface
 // (tests/js/test_no_raw_colour.mjs enforces it). Each key is a job, not a hue.
 $roles-light: (
   'page-bg':      $bg-body,            // the page itself
-  'text':         shared-fg('text', $pair-body, $pair-body-surface, $pair-body-raised, $pair-body-pale, $pair-body-inbox-new, $pair-body-highlight), // body text on page-bg, surface, raised, pale, inbox-new and highlight-surface
+  'text':         shared-fg('text', $pair-body, $pair-body-surface, $pair-body-raised, $pair-body-pale, $pair-body-inbox-new, $pair-body-highlight, $pair-body-timeline-today), // body text on page-bg, surface, raised, pale, inbox-new, highlight-surface and timeline-today
   'text-muted':   shared-fg('text-muted', $pair-muted, $pair-muted-raised, $pair-muted-surface, $pair-muted-highlight), // secondary text on page-bg, raised, surface and highlight-surface
   'link':         shared-fg('link', $pair-link, $pair-link-raised), // links on page-bg or raised
   'link-surface': $text-link-surface,  // links on surface
@@ -637,6 +650,8 @@ $roles-light: (
   'pill-off-tint':   list.nth($pair-pill-off, 2),   // ...and its fill
   'pill-draft':      list.nth($pair-pill-draft, 1), // the "Draft" pill's text
   'pill-draft-tint': list.nth($pair-pill-draft, 2), // ...and its fill
+  'standing-met-text':    list.nth($pair-standing-met, 1), // a Met lettering pill's words and check
+  'standing-met-surface': list.nth($pair-standing-met, 2), // ...and its solid fill
   'diff-removed':     list.nth($pair-diff-removed, 2), // the changes view: a removed run's tint
   'diff-removed-ink': list.nth($pair-diff-removed, 1), // ...and its words
   'diff-added':       list.nth($pair-diff-added, 2),   // an added run's tint
@@ -693,7 +708,7 @@ $roles-light: (
 // where one exists, exactly as the light ones do.
 $roles-dark: (
   'page-bg':      list.nth($pair-dark-body, 2),
-  'text':         shared-fg('dark text', $pair-dark-body, $pair-dark-body-surface, $pair-dark-body-raised, $pair-dark-body-pale, $pair-dark-body-inbox-new, $pair-dark-body-highlight),
+  'text':         shared-fg('dark text', $pair-dark-body, $pair-dark-body-surface, $pair-dark-body-raised, $pair-dark-body-pale, $pair-dark-body-inbox-new, $pair-dark-body-highlight, $pair-dark-body-timeline-today),
   'text-muted':   shared-fg('dark text-muted', $pair-dark-muted, $pair-dark-muted-raised, $pair-dark-muted-surface, $pair-dark-muted-highlight),
   'link':         shared-fg('dark link', $pair-dark-link, $pair-dark-link-raised),
   'link-surface': list.nth($pair-dark-link-surface, 1),
@@ -726,6 +741,8 @@ $roles-dark: (
   'pill-off-tint':   list.nth($pair-dark-pill-off, 2),
   'pill-draft':      list.nth($pair-dark-pill-draft, 1),
   'pill-draft-tint': list.nth($pair-dark-pill-draft, 2),
+  'standing-met-text':    list.nth($pair-dark-standing-met, 1),
+  'standing-met-surface': list.nth($pair-dark-standing-met, 2),
   'diff-removed':     list.nth($pair-dark-diff-removed, 2),
   'diff-removed-ink': list.nth($pair-dark-diff-removed, 1),
   'diff-added':       list.nth($pair-dark-diff-added, 2),
@@ -838,10 +855,12 @@ $contrast-pairs: (
   'pill-live':         $pair-pill-live,
   'pill-off':          $pair-pill-off,
   'pill-draft':        $pair-pill-draft,
+  'standing-met':      $pair-standing-met,
   'diff-removed':      $pair-diff-removed,
   'diff-added':        $pair-diff-added,
   'timeline-today':    $pair-timeline-today,
   'focus-timeline-today': $pair-focus-timeline-today,
+  'body-timeline-today': $pair-body-timeline-today,
   'body-inbox-new':    $pair-body-inbox-new,
   'link-inbox-new':    $pair-link-inbox-new,
   'focus-inbox-new':   $pair-focus-inbox-new,
@@ -919,10 +938,12 @@ $contrast-pairs: (
   'dark-pill-live':    $pair-dark-pill-live,
   'dark-pill-off':     $pair-dark-pill-off,
   'dark-pill-draft':   $pair-dark-pill-draft,
+  'dark-standing-met': $pair-dark-standing-met,
   'dark-diff-removed': $pair-dark-diff-removed,
   'dark-diff-added':   $pair-dark-diff-added,
   'dark-timeline-today': $pair-dark-timeline-today,
   'dark-focus-timeline-today': $pair-dark-focus-timeline-today,
+  'dark-body-timeline-today': $pair-dark-body-timeline-today,
   'dark-body-inbox-new': $pair-dark-body-inbox-new,
   'dark-link-inbox-new': $pair-dark-link-inbox-new,
   'dark-focus-inbox-new': $pair-dark-focus-inbox-new,

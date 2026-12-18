@@ -12,9 +12,11 @@
 #include <utility>
 
 #include "attendance/team_clock.hpp"
+#include "paths.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "widgets/button.hpp"
 #include "widgets/date_text.hpp"
+#include "widgets/document_notice.hpp"
 #include "widgets/focus.hpp"
 #include "widgets/form_switch.hpp"
 #include "widgets/page_link.hpp"
@@ -158,13 +160,17 @@ namespace tasks
 
 	notifications_view::notifications_view(task_db& db, long long viewer_id, auth::user_db& users,
 	                                       const display::date_format& formats, ui::actor_check check,
-	                                       std::function<void()> on_read, long long before_id):
+	                                       std::function<void()> on_read, long long before_id,
+	                                       std::function<std::vector<attendance_notice>()> attendance,
+	                                       std::function<std::size_t()>                    unseen_documents):
 	  m_db{db},
 	  m_viewer_id{viewer_id},
 	  m_users{users},
 	  m_formats{formats},
 	  m_check{std::move(check)},
 	  m_on_read{std::move(on_read)},
+	  m_attendance{std::move(attendance)},
+	  m_unseen_documents{std::move(unseen_documents)},
 	  m_before_id{before_id > 0 ? before_id : 0},
 	  m_show_read{db.prefs_for(viewer_id).show_read_notifications}
 	{
@@ -262,6 +268,69 @@ namespace tasks
 		return first;
 	}
 
+	bool notifications_view::add_notices()
+	{
+		if(m_before_id != 0)
+		{
+			return false;
+		}
+		const auto attendance = m_attendance ? m_attendance() : std::vector<attendance_notice>{};
+		const auto documents  = m_unseen_documents ? m_unseen_documents() : std::size_t{0};
+		if(attendance.empty() && documents == 0)
+		{
+			return false;
+		}
+
+		auto* const list = m_body->addNew<Wt::WContainerWidget>();
+		list->setHtmlTagName("ul");
+		list->setStyleClass("notification-groups notification-notices");
+
+		// A group like a task's: an h2, then its rows. The bell's words and
+		// links (attendance::bell_notices, document_notice_sentence), and no
+		// mark: each goes as it does from the bell, the day viewed or
+		// corrected, or /documents opened.
+		const auto add_group = [list](const std::string& id_stem, const std::string& title) {
+			auto* const item = list->addNew<Wt::WContainerWidget>();
+			item->setHtmlTagName("li");
+			item->setStyleClass("notification-group");
+			item->setId("notifications-" + id_stem);
+			auto* const heading = ui::add_heading(item, "h2", title, "notification-task-heading");
+			heading->setId("notifications-" + id_stem + "-heading");
+			auto* const rows = item->addNew<Wt::WContainerWidget>();
+			rows->setHtmlTagName("ul");
+			rows->setStyleClass("notification-rows");
+			return rows;
+		};
+		const auto add_row = [](Wt::WContainerWidget* rows, Wt::WLink target, const std::string& id,
+		                        const std::string& sentence) {
+			auto* const row = rows->addNew<Wt::WContainerWidget>();
+			row->setHtmlTagName("li");
+			row->setStyleClass("notification-row notification-notice");
+			auto* const link = row->addNew<Wt::WAnchor>(std::move(target));
+			link->setId(id);
+			ui::set_plain_text(link, sentence);
+		};
+
+		if(!attendance.empty())
+		{
+			auto* const rows = add_group("attendance", "Attendance");
+			for(const auto& notice: attendance)
+			{
+				// A plain URL, as in the bell: the fragment is the day's anchor
+				// on the record, which an internal path cannot carry.
+				add_row(rows, Wt::WLink(Wt::LinkType::Url, notice.href), "notifications-attendance-" + notice.date_iso,
+				        notice.sentence);
+			}
+		}
+		if(documents > 0)
+		{
+			auto* const rows = add_group("documents", "Documents");
+			add_row(rows, ui::page_link(std::string{paths::documents_path}), "notifications-documents-row",
+			        document_notice_sentence(documents));
+		}
+		return true;
+	}
+
 	void notifications_view::rebuild()
 	{
 		m_body->clear();
@@ -275,6 +344,10 @@ namespace tasks
 
 		const auto rows   = load_rows();
 		const auto unread = m_db.unread_count(m_viewer_id);
+
+		// The notices first: the page starts with what the bell holds that is
+		// not a task notification.
+		const bool notices = add_notices();
 
 		if(m_before_id != 0)
 		{
@@ -293,6 +366,11 @@ namespace tasks
 			mark_all->clicked().connect(this, &notifications_view::mark_all_read);
 		}
 
+		if(rows.empty() && notices)
+		{
+			// The notices are the page: no sentence saying it is empty.
+			return;
+		}
 		if(rows.empty())
 		{
 			// A real sentence, not a bare empty <ul> — a member with nothing

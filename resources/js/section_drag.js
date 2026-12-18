@@ -122,6 +122,8 @@
   var FOLDS = [
     { marker: 'data-section-index', drawn: 'data-section-open', report: 'ntrSectionToggle' },
     { marker: 'data-documents-fold', drawn: 'data-documents-fold-open', report: 'ntrHeadingToggle' },
+    // A schedule's At risk and each of its months (schedule_page.cpp).
+    { marker: 'data-schedule-fold', drawn: 'data-schedule-fold-open', report: 'ntrScheduleFoldToggle' },
   ];
 
   function foldOf(wrapper) {

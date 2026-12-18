@@ -105,4 +105,44 @@ fire('click', button);
 fire('pointerdown', outside);
 check(expanded(), 'false', 'a press elsewhere closes it');
 
+const placed = window.ntrTooltip && window.ntrTooltip.PLACED;
+assert.ok(placed, 'tooltip.js defines window.ntrTooltip.PLACED');
+const parts = placed.split(',').map((x) => x.trim());
+// The two charts' tooltips are placed over their bars: Team by day's bars
+// (.tooltip-link in .chart-frame) and the lettering chart's (.tooltip-holder
+// in .lettering-chart-block).
+assert.ok(parts.includes('.chart-frame .tooltip-link'), "Team by day's bar is placed over itself");
+assert.ok(parts.includes('.lettering-chart-block .tooltip-holder'), "the lettering chart's bar is placed");
+count += 2;
+// And nothing else of that kind: the year calendar's squares are
+// .tooltip-link too (in .cal-frame), and keep the stylesheet's placement.
+// Every selector naming .tooltip-link or .tooltip-holder is scoped to a chart.
+const shown = window.ntrTooltip.SHOWN;
+assert.ok(shown, 'tooltip.js defines window.ntrTooltip.SHOWN');
+const shownParts = shown.split(/,(?![^(]*\))/).map((x) => x.trim());
+assert.ok(
+  shownParts.includes('.chart-frame .tooltip-link:is(:hover, :focus-visible)'),
+  "a shown Team by day bar's tooltip follows a scroll",
+);
+assert.ok(
+  shownParts.includes('.lettering-chart-block .tooltip-holder:is(:hover, :focus-within)'),
+  "a shown lettering bar's tooltip follows a scroll",
+);
+count += 2;
+for (const [name, list] of [
+  ['PLACED', parts],
+  ['SHOWN', shownParts],
+]) {
+  for (const part of list) {
+    if (/\.tooltip-link\b/.test(part)) {
+      assert.ok(part.startsWith('.chart-frame '), `${name}: ${part} could match a calendar square`);
+      count += 1;
+    }
+    if (/\.tooltip-holder\b/.test(part)) {
+      assert.ok(part.startsWith('.lettering-chart-block '), `${name}: ${part} is not scoped to the chart`);
+      count += 1;
+    }
+  }
+}
+
 console.log(`tooltip_place: ${count} checks passed`);

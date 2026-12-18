@@ -2,6 +2,7 @@
 #include <chrono>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "attendance/lettering.hpp"
@@ -242,8 +243,8 @@ TEST_CASE("lettering: the figures of the approved mockup", "[lettering]")
 
 TEST_CASE("lettering: standing at its exact boundaries", "[lettering]")
 {
-	CHECK(attendance::standing_of(fig(10h, 8h, 0s), 80) == standing::lettered);
-	CHECK(attendance::standing_of(fig(10h, 7h + 59min, 0s), 80) == standing::did_not_letter);
+	CHECK(attendance::standing_of(fig(10h, 8h, 0s), 80) == standing::met);
+	CHECK(attendance::standing_of(fig(10h, 7h + 59min, 0s), 80) == standing::not_met);
 	CHECK(attendance::standing_of(fig(10h, 9h + 36min, 2h), 80) == standing::met);
 	CHECK(attendance::standing_of(fig(10h, 7h, 10h), 80) == standing::on_track);
 	CHECK(attendance::needs_percent(fig(10h, 7h, 10h), 80) == 90);
@@ -257,14 +258,23 @@ TEST_CASE("lettering: standing at its exact boundaries", "[lettering]")
 	CHECK(attendance::standing_label(standing::close) == "Close");
 	CHECK(attendance::standing_label(standing::on_track) == "On track");
 	CHECK(attendance::standing_label(standing::met) == "Met");
-	CHECK(attendance::standing_label(standing::lettered) == "Lettered");
-	CHECK(attendance::standing_label(standing::did_not_letter) == "Did not letter");
+	CHECK(attendance::standing_label(standing::not_met) == "Not met");
+	CHECK(attendance::standing_label(standing::no_meetings) == "No meetings");
 	CHECK(attendance::standing_slug(standing::cant_reach) == "cant-reach");
 	CHECK(attendance::standing_slug(standing::close) == "close");
 	CHECK(attendance::standing_slug(standing::on_track) == "on-track");
 	CHECK(attendance::standing_slug(standing::met) == "met");
-	CHECK(attendance::standing_slug(standing::lettered) == "lettered");
-	CHECK(attendance::standing_slug(standing::did_not_letter) == "did-not-letter");
+	CHECK(attendance::standing_slug(standing::not_met) == "not-met");
+	CHECK(attendance::standing_slug(standing::no_meetings) == "none");
+}
+
+TEST_CASE("lettering: an ended schedule at the threshold is Met", "[lettering]")
+{
+	// Every meeting ended; credit exactly 80% of 80 h.
+	CHECK(attendance::standing_of(fig(80h, 64h, 0s), 80) == standing::met);
+	CHECK(attendance::standing_label(attendance::standing_of(fig(80h, 64h, 0s), 80)) == "Met");
+	// A minute short of it is Not met.
+	CHECK(attendance::standing_of(fig(80h, 63h + 59min, 0s), 80) == standing::not_met);
 }
 
 TEST_CASE("lettering: percentages round toward caution", "[lettering]")
@@ -368,7 +378,7 @@ TEST_CASE("lettering: worst first puts no figure yet after a low one", "[letteri
 	                                       row(3, "Did Not", fig(10h, 1h, 0s))};
 	CHECK(rows[0].s == standing::on_track);
 	CHECK(rows[1].s == standing::on_track);
-	CHECK(rows[2].s == standing::did_not_letter);
+	CHECK(rows[2].s == standing::not_met);
 	attendance::sort_worst_first(rows, threshold);
 	CHECK(rows[0].user_id == 3);
 	CHECK(rows[1].user_id == 2);
@@ -383,4 +393,18 @@ TEST_CASE("lettering: credit_for gives an open visit nothing before the meeting 
 	CHECK(attendance::credit_for(w, day, at(16h)).credited == 0s);
 	CHECK_FALSE(attendance::credit_for(w, day, at(16h)).needs_sign_out);
 	CHECK(attendance::credit_for(w, day, at(18h)).credited == 3h);
+}
+
+TEST_CASE("lettering: standing counts come Close first, zeros left out", "[lettering]")
+{
+	using pairs        = std::vector<std::pair<standing, int>>;
+	const auto counted = attendance::standing_counts(
+	  {standing::on_track, standing::close, standing::met, standing::close, standing::cant_reach});
+	CHECK(counted ==
+	      pairs{{standing::close, 2}, {standing::cant_reach, 1}, {standing::on_track, 1}, {standing::met, 1}});
+	CHECK(attendance::at_risk_drawn_open(counted));
+	CHECK_FALSE(attendance::at_risk_drawn_open(pairs{{standing::on_track, 3}, {standing::cant_reach, 1}}));
+	CHECK(attendance::standing_counts({}).empty());
+	CHECK(attendance::standing_counts({standing::no_meetings, standing::not_met, standing::not_met}) ==
+	      pairs{{standing::not_met, 2}, {standing::no_meetings, 1}});
 }

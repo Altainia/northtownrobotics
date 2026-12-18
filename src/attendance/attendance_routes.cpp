@@ -112,6 +112,10 @@ namespace attendance
 			{
 				return schedule_route{.what = page::edit, .schedule_id = id};
 			}
+			if(parts.size() == 2 && parts[1] == "dates")
+			{
+				return schedule_route{.what = page::dates, .schedule_id = id};
+			}
 			if(parts.size() != 3)
 			{
 				return std::nullopt;
@@ -352,6 +356,11 @@ namespace attendance
 	std::string schedule_edit_path(long long id)
 	{
 		return schedule_path(id) + "/edit";
+	}
+
+	std::string schedule_dates_path(long long id)
+	{
+		return schedule_path(id) + "/dates";
 	}
 
 	std::string meeting_new_path(long long id)

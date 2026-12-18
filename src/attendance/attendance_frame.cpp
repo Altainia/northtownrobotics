@@ -73,6 +73,50 @@ namespace attendance
 		return auth::name_or_username(user->display_name, user->username);
 	}
 
+	Wt::WAnchor* add_row_header_link(Wt::WContainerWidget* row, const std::string& path, const std::string& label)
+	{
+		auto* const cell = row->addNew<Wt::WContainerWidget>();
+		cell->setHtmlTagName("th");
+		cell->setAttributeValue("scope", "row");
+		auto* const link = cell->addNew<Wt::WAnchor>(ui::page_link(path));
+		ui::set_plain_text(link, label);
+		return link;
+	}
+
+	Wt::WAnchor* add_view_tabs(Wt::WContainerWidget* parent, std::string_view aria_label,
+	                           const std::vector<view_tab>& tabs)
+	{
+		Wt::WAnchor* current = nullptr;
+
+		auto* const navigation = parent->addNew<Wt::WContainerWidget>();
+		navigation->setHtmlTagName("nav");
+		navigation->setStyleClass("admin-nav");
+		navigation->setAttributeValue("aria-label", Wt::WString::fromUTF8(std::string{aria_label}));
+		auto* const list = navigation->addNew<Wt::WContainerWidget>();
+		list->setHtmlTagName("ul");
+		for(const auto& tab: tabs)
+		{
+			auto* const li = list->addNew<Wt::WContainerWidget>();
+			li->setHtmlTagName("li");
+			// A page link (a new tab, a bookmark, no ?wtd=) that a plain
+			// click follows in place, so the page keeps its scroll; an
+			// internal-path link would put it back at the top.
+			auto* const link = li->addNew<Wt::WAnchor>(ui::page_link(tab.path));
+			link->setId(tab.id);
+			ui::in_session(link, tab.path);
+			ui::set_plain_text(link, tab.label);
+			// The bold width reserved by _admin.scss's ::after.
+			link->setAttributeValue("data-label", Wt::WString::fromUTF8(tab.label));
+			if(tab.current)
+			{
+				link->setAttributeValue("aria-current", "page");
+				link->addStyleClass("is-active");
+				current = link;
+			}
+		}
+		return current;
+	}
+
 	attendance_frame::attendance_frame(tab current, const std::optional<range_text>& range,
 	                                   const std::string& status_id)
 	{
@@ -84,41 +128,25 @@ namespace attendance
 
 		if(current != tab::none)
 		{
-			auto* const navigation = addNew<Wt::WContainerWidget>();
-			navigation->setHtmlTagName("nav");
-			navigation->setStyleClass("admin-nav");
-			navigation->setAttributeValue("aria-label", "Attendance views");
-			auto* const list = navigation->addNew<Wt::WContainerWidget>();
-			list->setHtmlTagName("ul");
-
-			const auto add_tab = [list, current](tab which, const std::string& id, const std::string& label,
-			                                     const std::string& path) {
-				auto* const li = list->addNew<Wt::WContainerWidget>();
-				li->setHtmlTagName("li");
-				// A page link (a new tab, a bookmark, no ?wtd=) that a plain
-				// click follows in place, so the page keeps its scroll; an
-				// internal-path link would put it back at the top.
-				auto* const link = li->addNew<Wt::WAnchor>(ui::page_link(path));
-				link->setId(id);
-				ui::in_session(link, path);
-				ui::set_plain_text(link, label);
-				// The bold width reserved by _admin.scss's ::after.
-				link->setAttributeValue("data-label", Wt::WString::fromUTF8(label));
-				if(which == current)
-				{
-					link->setAttributeValue("aria-current", "page");
-					link->addStyleClass("is-active");
-				}
-			};
-			add_tab(tab::students, "attendance-tab-students", "Students", table_path(range));
-			add_tab(tab::by_day, "attendance-tab-by-day", "Team by day", by_day_path(range));
-			// A schedule has its own span, so no range is carried here.
-			add_tab(tab::schedules, "attendance-tab-schedules", "Schedules", std::string{schedules_root});
+			m_current_tab = add_view_tabs(
+			  this, "Attendance views",
+			  {{"attendance-tab-students", "Students", table_path(range), current == tab::students},
+			   {"attendance-tab-by-day", "Team by day", by_day_path(range), current == tab::by_day},
+			   // A schedule has its own span, so no range is carried here.
+			   {"attendance-tab-schedules", "Schedules", std::string{schedules_root}, current == tab::schedules}});
 		}
 
 		m_body = addNew<Wt::WContainerWidget>();
 		m_body->setStyleClass("admin-body");
 		m_status.attach(m_body, status_id + "-summary");
+	}
+
+	void attendance_frame::set_sub_tabs_drawn(bool drawn)
+	{
+		if(m_current_tab != nullptr)
+		{
+			m_current_tab->setAttributeValue("aria-current", drawn ? "true" : "page");
+		}
 	}
 
 	void add_no_zone(Wt::WContainerWidget* parent)

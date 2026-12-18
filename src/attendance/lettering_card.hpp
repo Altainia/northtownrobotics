@@ -68,6 +68,9 @@ namespace attendance
 	// standing): the card and the at-risk table draw the same one, so a coach
 	// comparing the two reads one rule.
 	Wt::WText* add_standing_pill(Wt::WContainerWidget* parent, standing s, const figures& f, int threshold);
+	// A count of one standing in the same pill: "2 Close", "3 Met" (the
+	// schedule's At risk summary).
+	Wt::WText* add_standing_count(Wt::WContainerWidget* parent, standing s, int count);
 
 	lettering_chart build_lettering_chart(const std::vector<meeting_result>& results, int threshold,
 	                                      const display::date_format& formats, std::chrono::year this_year);

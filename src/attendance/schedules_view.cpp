@@ -16,6 +16,7 @@
 #include "auth/capability.hpp"
 #include "display/date_format.hpp"
 #include "widgets/button.hpp"
+#include "widgets/dirty_form.hpp"
 #include "widgets/form_actions.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/modal_dialog.hpp"
@@ -39,16 +40,27 @@ namespace attendance
 		out.name->setValueText(Wt::WString::fromUTF8(name));
 		out.name_error = name_field.error;
 
+		// A number field to the browser; the server still reads the text by
+		// threshold_from, which is the rule.
 		auto threshold_edit = std::make_unique<Wt::WLineEdit>();
-		threshold_edit->setAttributeValue("inputmode", "numeric");
+		threshold_edit->setAttributeValue("type", "number");
+		threshold_edit->setAttributeValue("min", "1");
+		threshold_edit->setAttributeValue("max", "100");
+		threshold_edit->setAttributeValue("step", "1");
 		threshold_edit->setAttributeValue("autocomplete", "off");
 		out.threshold = threshold_edit.get();
 		const auto threshold_field =
-		  add_form_field(parent, "attendance-schedule-threshold", "Share of scheduled time needed to letter (%)",
+		  add_form_field(parent, "attendance-schedule-threshold", "Attendance required (% of scheduled time)",
 		                 std::move(threshold_edit), false);
 		out.threshold->setValueText(Wt::WString::fromUTF8(std::to_string(threshold)));
 		out.threshold_error = threshold_field.error;
+		ui::track_dirty(parent, std::string{schedule_form_id});
 		return out;
+	}
+
+	void follow_schedule_form(Wt::WPushButton* save, std::string_view label)
+	{
+		ui::follow_dirty(save, std::string{schedule_form_id}, label, "attendance-schedule-name");
 	}
 
 	std::string mark_schedule_refusal(const schedule_form_fields& fields, schedule_error e)
@@ -143,6 +155,7 @@ namespace attendance
 			}
 			auto* const create =
 			  ui::add_button(actions, "Create schedule", ui::button_kind::primary, "attendance-schedule-create");
+			follow_schedule_form(create, "Create schedule");
 			return create;
 		}
 
@@ -221,9 +234,9 @@ namespace attendance
 						for(const auto& row: risk_rows_for(m_db, m_deps.store, m_deps.users, summary.schedule, now, *zone))
 						{
 							// Behind: Close or Can't reach while meetings are to
-							// come, and Did not letter once none are, so an
-							// ended schedule still shows who fell short.
-							if(row.s == standing::close || row.s == standing::cant_reach || row.s == standing::did_not_letter)
+							// come, and Not met once none are, so an ended
+							// schedule still shows who fell short.
+							if(attendance::is_behind(row.s))
 							{
 								++at_risk;
 							}
@@ -361,6 +374,7 @@ namespace attendance
 			heading_id = "attendance-schedule-new-heading";
 			break;
 		case page::schedule:
+		case page::dates:
 		case page::edit:
 		case page::pattern:
 		case page::meeting_new:
@@ -413,6 +427,8 @@ namespace attendance
 			return std::make_unique<new_schedule_screen>(std::move(deps));
 		case page::schedule:
 			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id, schedule_page::mode::page);
+		case page::dates:
+			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id, schedule_page::mode::dates);
 		case page::edit:
 			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id, schedule_page::mode::edit);
 		case page::pattern:

@@ -2295,6 +2295,13 @@ html:has(.task-save-bar) {
   border-bottom: none;
 }
 
+// The notices that are not task rows (Attendance, Documents), above Mark all
+// as read: ruled off from what follows, since no mark touches them.
+.notification-notices {
+  margin-bottom: v.$space-sm;
+  border-bottom: 1px solid v.role(divider);
+}
+
 .notification-task-heading {
   margin: 0;
   font-size: 1rem;

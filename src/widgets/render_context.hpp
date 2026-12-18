@@ -1,8 +1,10 @@
 #pragma once
 
+#include <cstddef>
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "admin/notice_carrier.hpp"
 #include "admin/revision_db.hpp"
@@ -19,6 +21,7 @@
 #include "media/manifest_writer.hpp"
 #include "media/media_db.hpp"
 #include "tasks/task_db.hpp"
+#include "widgets/attendance_notice.hpp"
 #include "widgets/live_screen.hpp"
 
 // Forward-declared, not included: src/tasks reaches this header through
@@ -159,6 +162,16 @@ struct render_context
 	// passes a no-op.
 	std::function<void()> refresh_notifications;
 
+	// The bell's two sources that are not task notifications, for
+	// /notifications to draw at its top (notifications_view): this
+	// student's forgotten sign-outs, worded and linked as in the bell, and
+	// how many highlighted documents reached this member since they last
+	// opened /documents. The very functions the bell calls
+	// (northtown_app::attendance_notices_for / unseen_documents_for), each a
+	// read that marks nothing. Empty-callable safe: none.
+	std::function<std::vector<attendance_notice>()> attendance_notices{};
+	std::function<std::size_t()>                    unseen_documents{};
+
 	// How this viewer reads dates and times: the member's Dates and times
 	// setting over the browser's Accept-Language, or for a signed-out
 	// visitor the browser's order and the 12-hour clock. Owned by
@@ -228,6 +241,8 @@ struct render_context
 	// not rendered, so a post without JavaScript is answered with a 302 to
 	// it in this session, and the change notice draws its page. The one home
 	// of that rule for a screen that navigates after a write (the schedules
-	// screens' go_to). Last and defaulted like the rest; empty-callable safe.
+	// screens' go_to). Last and defaulted like the rest; a schedules screen
+	// refuses to be built without it (std::invalid_argument), since go_to
+	// would otherwise do nothing.
 	std::function<void(const std::string&)> navigate{};
 };

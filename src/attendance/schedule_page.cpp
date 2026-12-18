@@ -3,6 +3,7 @@
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
 #include <Wt/WEvent.h>
+#include <Wt/WJavaScript.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WLink.h>
 #include <Wt/WPushButton.h>
@@ -26,6 +27,8 @@
 #include "display/date_format.hpp"
 #include "widgets/button.hpp"
 #include "widgets/confirm_popup.hpp"
+#include "widgets/disclosure.hpp"
+#include "widgets/dirty_form.hpp"
 #include "widgets/focus.hpp"
 #include "widgets/form_actions.hpp"
 #include "widgets/form_switch.hpp"
@@ -45,6 +48,8 @@ namespace attendance
 		using ui::add_row;
 
 		constexpr std::string_view edit_title         = "Edit name and threshold";
+		constexpr std::string_view meeting_form_id    = "attendance-meeting-form";
+		constexpr std::string_view change_form_id     = "attendance-assigned-form";
 		constexpr std::string_view delete_id          = "attendance-schedule-delete";
 		constexpr std::string_view remove_id          = "attendance-meeting-remove";
 		constexpr std::string_view pattern_title      = "Add meetings from a pattern";
@@ -164,6 +169,19 @@ namespace attendance
 			       " skipped: their start times do not exist those days (the clocks go forward).";
 		}
 
+		// A pattern refused: nothing_to_add says why there is nothing (the
+		// clocks' gap, overlaps, or both), from the dates tallied again.
+		std::string pattern_refusal(schedule_error e, const pattern& p, const std::vector<meeting>& existing,
+		                            const time_zone* zone)
+		{
+			if(e != schedule_error::nothing_to_add)
+			{
+				return schedule_refusal(e);
+			}
+			const auto tally = tally_pattern(p, existing, zone);
+			return nothing_to_add_sentence(tally.skipped, tally.no_time);
+		}
+
 		std::string pattern_added_text(const pattern_added& a)
 		{
 			auto out = "Added " + count_of(static_cast<std::size_t>(a.added), "meeting", "meetings") + ".";
@@ -185,6 +203,64 @@ namespace attendance
 			ui::set_plain_text(back, "All schedules");
 			return back;
 		}
+
+		constexpr std::string_view at_risk_fold = "attendance-at-risk-fold";
+		constexpr std::string_view fold_style   = "attendance-fold";
+
+		// "attendance-meetings-2026-12", a month's heading id; its fold's is
+		// that and "-fold".
+		std::string month_id(std::chrono::year_month month)
+		{
+			return std::format("attendance-meetings-{:04}-{:02}", static_cast<int>(month.year()),
+			                   static_cast<unsigned>(month.month()));
+		}
+
+		// What section_drag.js's toggle listener reports, and how the fold was
+		// drawn, so its arrival open is not reported back.
+		void mark_fold(Wt::WContainerWidget* body, bool open)
+		{
+			auto* const fold = body->parent();
+			fold->setAttributeValue("data-schedule-fold", "");
+			fold->setAttributeValue("data-schedule-fold-open", open ? "1" : "0");
+		}
+
+		// window.ntrScheduleFoldToggle(foldId, open), section_drag.js's one
+		// toggle listener's report for a schedule's folds: defined here when
+		// the session runs scripts and again on the Ajax upgrade (never a
+		// JSlot, CLAUDE.md), then the toggles made before it existed are sent
+		// (window.ntrToggleFlush). Built once with the screen, outside what a
+		// redraw replaces.
+		class schedule_fold_bridge: public Wt::WContainerWidget
+		{
+		public:
+			schedule_fold_bridge()
+			{
+				setId("attendance-schedule-fold-bridge");
+				if(Wt::WApplication::instance()->environment().ajax())
+				{
+					define_function();
+				}
+			}
+
+			Wt::JSignal<std::string, int>& toggled() { return m_toggle; }
+
+		protected:
+			void enableAjax() override
+			{
+				Wt::WContainerWidget::enableAjax();
+				define_function();
+			}
+
+		private:
+			void define_function()
+			{
+				Wt::WApplication::instance()->doJavaScript("window.ntrScheduleFoldToggle=function(f,o){" +
+				                                           m_toggle.createCall({"f", "o"}) +
+				                                           "};if(window.ntrToggleFlush){window.ntrToggleFlush();}");
+			}
+
+			Wt::JSignal<std::string, int> m_toggle{this, "scheduleFoldToggle"};
+		};
 	} // namespace
 
 	schedule_page::schedule_page(schedules_deps deps, const render_context& ctx, long long id, mode m,
@@ -224,6 +300,8 @@ namespace attendance
 		// <dialog> is not a tag Wt can create in an Ajax update.
 		m_dialog  = body()->addNew<ui::modal_dialog>("attendance-schedule-dialog", std::string{edit_title});
 		m_confirm = body()->addNew<ui::confirm_popup>("attendance-schedule-confirm");
+		body()->addNew<schedule_fold_bridge>()->toggled().connect(
+		  this, [this](const std::string& fold, int open) { fold_toggled(fold, open); });
 		rebuild();
 		say_schedules_carried(*this, *this, ctx);
 	}
@@ -238,7 +316,9 @@ namespace attendance
 	{
 		m_edit_open   = nullptr;
 		m_delete_open = nullptr;
-		const auto s  = m_db.find(m_id);
+		set_sub_tabs_drawn(false);
+		m_drawn_folds.clear();
+		const auto s = m_db.find(m_id);
 		if(s.has_value())
 		{
 			m_name = s->name;
@@ -249,7 +329,7 @@ namespace attendance
 			add_back_link(host);
 			return;
 		}
-		if(m_mode == mode::page)
+		if(in_popup())
 		{
 			add_paragraph(host, facts_text(*s))->setId("attendance-schedule-facts");
 		}
@@ -294,7 +374,7 @@ namespace attendance
 			}
 			return;
 		}
-		if(m_mode != mode::page)
+		if(!in_popup())
 		{
 			const auto title = m_mode == mode::pattern       ? pattern_title
 			                   : m_mode == mode::meeting_new ? meeting_new_title
@@ -329,9 +409,29 @@ namespace attendance
 		{
 			draw_actions(host, *s);
 		}
-		draw_at_risk(host, *s);
+		set_sub_tabs_drawn(true);
+		add_view_tabs(host, "Schedule views",
+		              {{"attendance-schedule-tab-students", "Students", schedule_path(m_id), m_mode == mode::page},
+		               {"attendance-schedule-tab-dates", "Dates", schedule_dates_path(m_id), m_mode == mode::dates}});
+		if(m_mode == mode::dates)
+		{
+			draw_dates_tab(host);
+		}
+		else
+		{
+			draw_students_tab(host, *s);
+		}
+	}
+
+	void schedule_page::draw_students_tab(Wt::WContainerWidget* host, const schedule_entry& s)
+	{
+		draw_at_risk(host, s);
+		draw_students(host, s);
+	}
+
+	void schedule_page::draw_dates_tab(Wt::WContainerWidget* host)
+	{
 		draw_meetings(host);
-		draw_students(host, *s);
 	}
 
 	std::string schedule_page::facts_text(const schedule_entry& s)
@@ -402,8 +502,9 @@ namespace attendance
 		cancel->setId("attendance-schedule-cancel");
 		ui::set_plain_text(cancel, "Cancel");
 		ui::style_as_button(cancel, ui::button_kind::secondary);
-		auto* const save    = ui::add_button(actions, "Save", ui::button_kind::primary, "attendance-schedule-save");
-		const auto  pressed = [this] { save_pressed(); };
+		auto* const save = ui::add_button(actions, "Save", ui::button_kind::primary, "attendance-schedule-save");
+		follow_schedule_form(save, "Save");
+		const auto pressed = [this] { save_pressed(); };
 		save->clicked().connect(pressed);
 		m_fields.name->enterPressed().connect(pressed);
 		m_fields.threshold->enterPressed().connect(pressed);
@@ -415,17 +516,45 @@ namespace attendance
 		section->setHtmlTagName("section");
 		section->setId("attendance-at-risk");
 		section->setAttributeValue("aria-labelledby", "attendance-at-risk-heading");
-		add_heading(section, "h3", "At risk")->setId("attendance-at-risk-heading");
 
 		auto rows = risk_rows_for(m_db, m_deps.store, m_deps.users, s, now_from(m_deps.now), *team_zone());
 		if(rows.empty())
 		{
+			add_heading(section, "h3", "At risk")->setId("attendance-at-risk-heading");
 			add_paragraph(section, "No students are assigned yet.")->setId("attendance-at-risk-empty");
 			return;
 		}
 		sort_worst_first(rows, s.threshold);
+		std::vector<standing> standings;
+		standings.reserve(rows.size());
+		for(const auto& row: rows)
+		{
+			standings.push_back(row.s);
+		}
+		const auto counts = standing_counts(standings);
+		// A fold (spec 2026-12-18-schedule-tabs-design.md, goal 4), open when
+		// anyone is Close: its summary is the h3 and a pill per standing
+		// present. The hidden suffix only reserves the pills' slot.
+		const std::string fold_id{at_risk_fold};
+		const bool        open = fold_open(fold_id, at_risk_drawn_open(counts));
+		m_drawn_folds.insert(fold_id);
+		auto* const fold = ui::add_disclosure(section, fold_id, std::string{fold_style}, "At risk", open, ",");
+		mark_fold(fold, open);
+		auto* const title = ui::disclosure_summary(fold);
+		title->setHtmlTagName("h3");
+		title->setInline(false);
+		title->setId("attendance-at-risk-heading");
+		if(auto* const pills = ui::disclosure_suffix_box(fold))
+		{
+			pills->setStyleClass("attendance-fold-counts");
+			pills->setId("attendance-at-risk-counts");
+			for(const auto& [standing, n]: counts)
+			{
+				add_standing_count(pills, standing, n);
+			}
+		}
 		auto* const body =
-		  ui::add_scrolling_table(section, "Every assigned student, the furthest behind first",
+		  ui::add_scrolling_table(fold, "Every assigned student, the furthest behind first",
 		                          {"Student", "So far", "Best possible", "Needs of what's left", "Standing"},
 		                          "admin-table attendance-at-risk-table");
 		for(const auto& row: rows)
@@ -460,8 +589,9 @@ namespace attendance
 		  ui::add_button(actions, "Cancel", ui::button_kind::secondary, "attendance-schedule-cancel");
 		cancel->setAttributeValue("type", "button");
 		cancel->setAttributeValue("data-dialog-action", "request-close");
-		auto* const save    = ui::add_button(actions, "Save", ui::button_kind::primary, "attendance-schedule-save");
-		const auto  pressed = [this] { save_pressed(); };
+		auto* const save = ui::add_button(actions, "Save", ui::button_kind::primary, "attendance-schedule-save");
+		follow_schedule_form(save, "Save");
+		const auto pressed = [this] { save_pressed(); };
 		save->clicked().connect(pressed);
 		m_fields.name->enterPressed().connect(pressed);
 		m_fields.threshold->enterPressed().connect(pressed);
@@ -471,7 +601,7 @@ namespace attendance
 
 	void schedule_page::save_pressed()
 	{
-		auto* const dialog = m_mode == mode::page ? m_dialog : nullptr;
+		auto* const dialog = in_popup() ? m_dialog : nullptr;
 		if(!may_write(dialog))
 		{
 			return;
@@ -656,7 +786,7 @@ namespace attendance
 			return;
 		}
 		const auto* const zone = *team_zone();
-		const auto        year = this_year();
+		const auto        now  = today();
 		// meetings_of is by day: each month's meetings are together.
 		std::vector<meeting> month;
 		for(const auto& m: meetings)
@@ -664,31 +794,76 @@ namespace attendance
 			if(!month.empty() &&
 			   (month.front().day.year() != m.day.year() || month.front().day.month() != m.day.month()))
 			{
-				draw_month(section, month, zone, year);
+				draw_month(section, month, zone, now);
 				month.clear();
 			}
 			month.push_back(m);
 		}
-		draw_month(section, month, zone, year);
+		draw_month(section, month, zone, now);
 	}
 
 	void schedule_page::draw_month(Wt::WContainerWidget* section, const std::vector<meeting>& month,
-	                               const time_zone* zone, std::chrono::year this_year)
+	                               const time_zone* zone, year_month_day today)
 	{
-		const auto first = month.front().day;
-		const auto name  = display::month_name(first.month()) + " " + std::to_string(static_cast<int>(first.year()));
-		add_heading(section, "h4", name)
-		  ->setId(std::format("attendance-meetings-{:04}-{:02}", static_cast<int>(first.year()),
-		                      static_cast<unsigned>(first.month())));
-		auto* const    rows = ui::add_scrolling_table(section, "Meetings in " + name, {"Meeting", "Length", "Actions"},
-		                                              "admin-table attendance-meetings-table");
+		const auto first     = month.front().day;
+		const auto this_year = today.year();
+		const auto ym        = first.year() / first.month();
+		const auto name = display::month_name(first.month()) + " " + std::to_string(static_cast<int>(first.year()));
+		// A fold (goal 5): today's month open, and the next when the coming
+		// week reaches into it; a month whose meeting's Remove is asked in
+		// place (without JavaScript) open too, so the question's row shows.
+		const auto fold_id = month_id(ym) + "-fold";
+		const bool asked   = std::ranges::any_of(month, [this](const meeting& m) { return m.id == m_asking_remove; });
+		const bool open    = asked || fold_open(fold_id, month_drawn_open(ym, today));
+		m_drawn_folds.insert(fold_id);
+		auto* const fold = ui::add_disclosure(section, fold_id, std::string{fold_style}, name, open,
+		                                      " (" + count_of(month.size(), "meeting", "meetings") + ")");
+		mark_fold(fold, open);
+		auto* const title = ui::disclosure_summary(fold);
+		title->setHtmlTagName("h4");
+		title->setInline(false);
+		title->setId(month_id(ym));
+		if(auto* const count = ui::disclosure_suffix(fold))
+		{
+			count->setStyleClass("attendance-fold-count");
+		}
+		auto* const    rows   = ui::add_scrolling_table(fold, "Meetings in " + name, {"Meeting", "Length", "Actions"},
+		                                                "admin-table attendance-meetings-table");
 		const meeting* asking = nullptr;
+		// Goal 6: with no meeting today, a row says so in today's place.
+		const bool today_here = ym == today.year() / today.month();
+		bool       today_said =
+		  !today_here || std::ranges::any_of(month, [today](const meeting& m) { return m.day == today; });
+		const auto say_today = [&rows, &today_said] {
+			auto* const tr = add_row(rows);
+			tr->setId("attendance-meetings-today");
+			tr->setStyleClass("attendance-meeting-today");
+			auto* const cell = ui::add_data_cell(tr);
+			cell->setAttributeValue("colspan", "3");
+			ui::add_text(cell, "Today — no meeting");
+			today_said = true;
+		};
 		for(const auto& m: month)
 		{
+			if(!today_said && m.day > today)
+			{
+				say_today();
+			}
 			const auto  mid = std::to_string(m.id);
 			auto* const tr  = add_row(rows);
 			tr->setId("attendance-meeting-" + mid);
-			add_cell(tr, display::event_when(span_of(m), m_deps.formats, this_year));
+			if(m.day == today)
+			{
+				tr->setStyleClass("attendance-meeting-today");
+				auto* const when = ui::add_data_cell(tr);
+				ui::add_text(when, "Today", "attendance-today-tag");
+				ui::add_text(when, ", ", "visually-hidden");
+				ui::add_text(when, display::event_when(span_of(m), m_deps.formats, this_year));
+			}
+			else
+			{
+				add_cell(tr, display::event_when(span_of(m), m_deps.formats, this_year));
+			}
 			const auto window = window_of(m, zone);
 			add_cell(tr, format_hours(std::chrono::duration_cast<std::chrono::seconds>(window.end - window.start)));
 			auto* const actions = ui::add_data_cell(tr, "attendance-meeting-actions");
@@ -720,6 +895,10 @@ namespace attendance
 				asking = &m;
 			}
 		}
+		if(!today_said)
+		{
+			say_today();
+		}
 		if(asking != nullptr)
 		{
 			auto question      = remove_question(*asking);
@@ -743,6 +922,23 @@ namespace attendance
 		auto* const holder = content->addNew<Wt::WContainerWidget>();
 		m_dialog_status.attach(holder, "attendance-schedule-dialog-summary", false);
 		return holder;
+	}
+
+	void schedule_page::fold_toggled(const std::string& fold_id, int open)
+	{
+		// Nothing is written, so nothing is re-checked: this only says how
+		// the next redraw draws the fold. It wins over the default for the
+		// screen's life, even when the default would now differ.
+		if(m_drawn_folds.contains(fold_id))
+		{
+			m_folds[fold_id] = open != 0;
+		}
+	}
+
+	bool schedule_page::fold_open(const std::string& fold_id, bool by_default) const
+	{
+		const auto found = m_folds.find(fold_id);
+		return found != m_folds.end() ? found->second : by_default;
 	}
 
 	year_month_day schedule_page::today() const
@@ -831,7 +1027,7 @@ namespace attendance
 		if(!counted)
 		{
 			auto* const actions = ui::add_form_actions(holder);
-			add_cancel(actions, in_popup(), schedule_path(m_id));
+			add_cancel(actions, in_popup(), schedule_dates_path(m_id));
 			auto* const next = ui::add_button(actions, "Next", ui::button_kind::primary, "attendance-pattern-next");
 			next->clicked().connect([this] { pattern_next(); });
 			return;
@@ -965,10 +1161,12 @@ namespace attendance
 		const pattern p{.days = m_pattern.days, .start = *start, .end = *end, .first = *first, .last = *last};
 		// The team's zone, as Add plans it under the lock, so the count is
 		// what Add adds.
-		const auto plan = plan_pattern(p, m_db.meetings_of(m_id), team_zone().value_or(nullptr));
+		const auto existing = m_db.meetings_of(m_id);
+		const auto zone     = team_zone().value_or(nullptr);
+		const auto plan     = plan_pattern(p, existing, zone);
 		if(!plan)
 		{
-			const auto why = schedule_refusal(plan.error());
+			const auto why = pattern_refusal(plan.error(), p, existing, zone);
 			switch(plan.error())
 			{
 			case schedule_error::no_days:
@@ -1040,16 +1238,18 @@ namespace attendance
 			}
 			// Planned again under the lock and refused (another tab filled
 			// it, or took it past the limit): back to the first step.
+			const auto why =
+			  pattern_refusal(added.error(), *m_pending, m_db.meetings_of(m_id), team_zone().value_or(nullptr));
 			m_pending.reset();
 			redraw_form(&schedule_page::draw_pattern_form);
-			report_form(schedule_refusal(added.error()));
+			report_form(why);
 			return;
 		}
 		const auto text = pattern_added_text(*added);
 		m_pending.reset();
 		if(!in_popup())
 		{
-			go_to(schedule_path(m_id), text, "attendance-pattern-open", nullptr);
+			go_to(schedule_dates_path(m_id), text, "attendance-pattern-open", nullptr);
 			return;
 		}
 		rebuild();
@@ -1068,11 +1268,18 @@ namespace attendance
 		f.start = add_typed_field(holder, "attendance-meeting-start", "Starts at", "time", m_meeting.start);
 		f.end   = add_typed_field(holder, "attendance-meeting-end", "Ends at", "time", m_meeting.end);
 		auto* const actions = ui::add_form_actions(holder);
-		add_cancel(actions, in_popup(), schedule_path(m_id));
+		add_cancel(actions, in_popup(), schedule_dates_path(m_id));
 		auto* const save =
 		  m_meeting.meeting_id == 0
 		    ? ui::add_button(actions, "Add meeting", ui::button_kind::primary, "attendance-meeting-add")
 		    : ui::add_button(actions, "Save", ui::button_kind::primary, "attendance-meeting-save");
+		if(m_meeting.meeting_id != 0)
+		{
+			// A meeting's edit: Save while something differs from the
+			// meeting as it was opened. Add meeting has nothing to compare.
+			ui::track_dirty(holder, std::string{meeting_form_id});
+			ui::follow_dirty(save, std::string{meeting_form_id}, "Save", "attendance-meeting-date");
+		}
 		save->clicked().connect([this] { save_meeting(); });
 	}
 
@@ -1214,7 +1421,7 @@ namespace attendance
 		                                : "attendance-meeting-" + std::to_string(m.id) + "-edit";
 		if(!in_popup())
 		{
-			go_to(schedule_path(m_id), text, focus_id, nullptr);
+			go_to(schedule_dates_path(m_id), text, focus_id, nullptr);
 			return;
 		}
 		rebuild();
@@ -1670,6 +1877,8 @@ namespace attendance
 		auto* const actions = ui::add_form_actions(holder);
 		add_cancel(actions, in_popup(), schedule_path(m_id));
 		auto* const save = ui::add_button(actions, "Save", ui::button_kind::primary, "attendance-assigned-save");
+		ui::track_dirty(holder, std::string{change_form_id});
+		ui::follow_dirty(save, std::string{change_form_id}, "Save", "attendance-assigned-from");
 		save->clicked().connect([this] { save_change(); });
 	}
 
