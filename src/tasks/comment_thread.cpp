@@ -32,6 +32,7 @@
 #include "widgets/external_links.hpp"
 #include "widgets/focus.hpp"
 #include "widgets/md_editor.hpp"
+#include "widgets/page_link.hpp"
 #include "tasks/review_link.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "widgets/ui_text.hpp"
@@ -393,7 +394,7 @@ namespace tasks
 	}
 
 	void comment_thread::build_byline(Wt::WContainerWidget* item, long long actor_id, const std::string& what,
-	                                  const Wt::WDateTime& at)
+	                                  const Wt::WDateTime& at, long long linked_task)
 	{
 		auto* const line = item->addNew<Wt::WContainerWidget>();
 		line->setHtmlTagName("p");
@@ -402,7 +403,26 @@ namespace tasks
 		// person-typed, and so is a title inside `what`.
 		ui::add_tagged(line, "strong", activity_actor(actor_id, [this](long long id) { return resolve_name(id); }),
 		               "activity-who");
-		ui::add_text(line, (what.empty() ? std::string{} : " " + what) + " \xC2\xB7 ");
+		if(linked_task != 0)
+		{
+			ui::add_text(line, " " + what + " ");
+			const auto  label = "#" + std::to_string(linked_task);
+			auto* const link  = line->addNew<Wt::WAnchor>(ui::page_link(task_path(linked_task)));
+			link->setStyleClass("activity-task-link");
+			if(m_own_links == ui::own_links::new_tab)
+			{
+				ui::mark_new_tab(link, label);
+			}
+			else
+			{
+				ui::set_plain_text(link, label);
+			}
+			ui::add_text(line, " \xC2\xB7 ");
+		}
+		else
+		{
+			ui::add_text(line, (what.empty() ? std::string{} : " " + what) + " \xC2\xB7 ");
+		}
 		auto* const when = ui::add_tagged(line, "time", time_text(at), "activity-when");
 		if(at.isValid())
 		{
@@ -421,6 +441,12 @@ namespace tasks
 			const auto found = type_names.find(id);
 			return found == type_names.end() ? std::string{"a deleted type"} : found->second;
 		};
+		// A copy names its source as a link: "copied this from #12".
+		if(const auto from = copied_from_of(e); from != 0)
+		{
+			build_byline(item, e.actor_id, "copied this from", e.occurred_at, from);
+			return;
+		}
 		build_byline(
 		  item, e.actor_id,
 		  describe_event(e, [this](long long id) { return resolve_name(id); }, m_formats, type_name), e.occurred_at);

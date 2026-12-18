@@ -585,6 +585,27 @@ namespace tasks
 		std::vector<long long> assignee_ids;
 	};
 
+	// What a copy asks for (task_db::copy_task): the source, the new title and
+	// column, and which of the source's parts come with it. Read from the
+	// source as it is at the write, never as the form drew it: a type deleted
+	// since is left out, and so is an assignee not in `eligible_assignees`
+	// (the use_task_board holders, read by the caller at the press) or a
+	// blocker finished since. Dates, comments, attachments, watches and the
+	// archived flag are never copied.
+	struct copy_request
+	{
+		long long   source_id{0};
+		std::string title;
+		// Fully qualified, as create_fields::status is.
+		tasks::status          status{tasks::status::todo};
+		bool                   type{true};
+		bool                   description{true};
+		bool                   checklists{true};
+		bool                   assignees{false};
+		bool                   blockers{false};
+		std::vector<long long> eligible_assignees; // use_task_board holders, read by the caller at the press
+	};
+
 	// What an editor save carries. Deliberately NOT create_fields: status is
 	// absent, because status changes go through move_task, which owns the
 	// column renumbering. A form that could set both would have two paths to

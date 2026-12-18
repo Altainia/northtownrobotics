@@ -128,6 +128,26 @@ namespace tasks
 		return task_id_from_path(path.substr(0, path.size() - archive_suffix.size()));
 	}
 
+	// "Copy…" without JavaScript: "/tasks/<id>/copy", the task page's copy
+	// popup as a page of its own (copy_task_form.hpp).
+	inline constexpr std::string_view copy_suffix = "/copy";
+
+	inline std::string copy_task_path(long long id)
+	{
+		return task_path(id) + std::string{copy_suffix};
+	}
+
+	// The id in "/tasks/<id>/copy", or 0 for anything that is not exactly
+	// that, as archive_task_id_from_path.
+	constexpr long long copy_task_id_from_path(std::string_view path)
+	{
+		if(!path.ends_with(copy_suffix))
+		{
+			return 0;
+		}
+		return task_id_from_path(path.substr(0, path.size() - copy_suffix.size()));
+	}
+
 	// "Comment on this change" (draft changes and review spec): the task
 	// page with its comment box holding a quote of change <change> of
 	// submission <number> of the draft a review task reviews,

@@ -3119,6 +3119,66 @@ const states: PageState[] = [
     ],
   },
   {
+    // The "⋯" menu with "Copy…" first, before "Archive this task…".
+    name: 'the task menu with Copy…',
+    session: 'coach',
+    lane: 'tasks',
+    reach: async (page, scheme) => {
+      await gotoSettled(page, await checklistTaskPath(page, scheme));
+      await openTaskMenu(page);
+    },
+    present: ['#task-more[aria-expanded="true"]', '#task-copy'],
+  },
+  {
+    // "Copy…" pressed: the popup, with the Checklists switch of a task that has
+    // one. Nothing is copied; the sweep's reload closes it.
+    name: 'the Copy task popup',
+    session: 'coach',
+    lane: 'tasks',
+    reach: async (page, scheme) => {
+      await gotoSettled(page, await checklistTaskPath(page, scheme));
+      await openTaskMenu(page);
+      await clickSettled(page, '#task-copy');
+      await expect(page.locator('#task-copy-dialog')).toBeVisible();
+    },
+    present: [
+      '#task-copy-dialog[open]',
+      '#copy-title',
+      '[id="copy-checklists"][role="switch"]',
+      '#copy-create',
+      '#copy-create-open',
+      '#copy-cancel',
+    ],
+  },
+  {
+    // The popup refusing a blank title: its alert and the field's aria-invalid.
+    name: 'the Copy task popup with a blank title refused',
+    session: 'coach',
+    lane: 'tasks',
+    reach: async (page, scheme) => {
+      await gotoSettled(page, await checklistTaskPath(page, scheme));
+      await openTaskMenu(page);
+      await clickSettled(page, '#task-copy');
+      await expect(page.locator('#task-copy-dialog')).toBeVisible();
+      await submitForm(page, [['#copy-title', '']], '#copy-create');
+      await expect(page.locator('#copy-title')).toHaveAttribute('aria-invalid', 'true');
+    },
+    present: ['#task-copy-summary[role="alert"]', '#copy-title[aria-invalid="true"]'],
+  },
+  {
+    // /tasks/<id>/copy for a browser without JavaScript.
+    name: 'the copy page without scripts',
+    session: 'coach',
+    lane: 'tasks',
+    scripted: false,
+    reach: async (page, scheme) => {
+      const path = await checklistTaskPath(page, scheme);
+      await gotoSettled(page, `${path}/copy`);
+      await expect(page.locator('#copy-title')).toBeVisible();
+    },
+    present: ['#copy-title[autofocus]', '#copy-create'],
+  },
+  {
     // A plain click on a board card's title: the task's whole editor in the
     // board's wide popup, labelled by its own h2 (no h1, no breadcrumb), with
     // "Open full page" marked as opening a new tab.

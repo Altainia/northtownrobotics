@@ -150,6 +150,9 @@ namespace tasks
 			    m_archived_title = m_title;
 			    m_dialog.close();
 		    },
+		  // A copy made from inside ("Create copy"): the board shows its new
+		  // card at once, and the quick look stays open over it.
+		  .copied = [this](long long) { m_host.redraw(); },
 		};
 		auto* const editor = holder->addNew<task_editor>(
 		  m_deps.db, task_id, fresh, held, m_deps.check, m_deps.viewer_id, m_deps.users, m_deps.media_dir,

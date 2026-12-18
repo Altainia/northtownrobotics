@@ -40,6 +40,7 @@ namespace tasks
 {
 	class archive_form;
 	class assignee_picker;
+	class copy_task_form;
 	class checklist_panel;
 	class comment_thread;
 
@@ -61,6 +62,10 @@ namespace tasks
 		// popup, which may destroy this editor: the editor touches nothing
 		// of its own after calling it.
 		std::function<void()> archived;
+		// A copy was made with "Create copy" (not "and open"), its id: the
+		// copy popup has closed and said so; the host shows the new task
+		// (the quick look redraws the board).
+		std::function<void(long long id)> copied;
 	};
 
 	// The element id of the task page's form, the one form_dirty.js tracks
@@ -204,6 +209,14 @@ namespace tasks
 		void           press_more_for_test();
 		void           open_archive_for_test();
 		bool           archive_dialog_open_for_test() const;
+		// The "⋯" menu's Copy… (or, without JavaScript, the link to
+		// /tasks/<id>/copy): only for create_tasks, never on a review task.
+		bool has_copy_control() const { return m_copy != nullptr; }
+		// What Copy… does: the copy popup, its form refilled, the title
+		// focused and selected.
+		void            open_copy_for_test() { open_copy(); }
+		copy_task_form* copy_form_for_test() const;
+		bool            copy_dialog_open_for_test() const;
 		// What the popup's "Archive task" does (or, archived, Unarchive). With
 		// the popup closed, a live task is archived with no reason.
 		void press_archive_for_test();
@@ -309,9 +322,20 @@ namespace tasks
 		// to /tasks/<id>/archive). Null without archive_tasks.
 		Wt::WWidget* m_archive{nullptr};
 		std::string  m_archive_text;
+		// The menu's Copy… (a button, or without JavaScript a link to
+		// /tasks/<id>/copy). Null without create_tasks or on a review task.
+		Wt::WWidget* m_copy{nullptr};
+		// The copy popup, built once with the page as the archive popup is
+		// (never in rebuild()), and refilled per open through a fresh div.
+		ui::modal_dialog* m_copy_dialog{nullptr};
+		status_region     m_copy_status;
+		copy_task_form*   m_copy_form{nullptr};
 
 		void build_header(Wt::WContainerWidget* parent);
 		void build_more_menu(Wt::WContainerWidget* parent);
+		// Without JavaScript, the menu's items in its place: Copy… a link to
+		// /tasks/<id>/copy, then Archive (a link) or Unarchive (a button).
+		void build_more_plain(Wt::WContainerWidget* slot);
 		void refresh_meta();
 		void refresh_block_marks();
 		void toggle_watch();
@@ -319,6 +343,10 @@ namespace tasks
 		void toggle_more();
 		void close_more(bool refocus);
 		void open_archive();
+		void open_copy();
+		// A copy was made from the popup: "and open" goes to it; otherwise
+		// the popup closes, says so, and tells the host (popup_host::copied).
+		void copied(long long id, bool open, const std::string& title);
 		// The popup's "Archive task" (archive true), or the menu's "Unarchive
 		// this task" (false). Re-derives permissions, writes through the
 		// version-checked archive_task / unarchive_task carrying

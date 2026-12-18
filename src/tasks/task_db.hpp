@@ -227,6 +227,22 @@ namespace tasks
 		// ── Writes ────────────────────────────────────────────────────────
 		long long create_task(const create_fields& fields, long long actor_id);
 
+		// A new task made from `request.source_id` in one write: the title and
+		// column given, and the parts asked for as the source holds them now
+		// (copy_request). Its checklists come unticked; a blocker only while
+		// it is unfinished (each with its "blocker_added" event, and no
+		// "blocked"); then a "copied" event whose change
+		// {"copied_from", "", "<source id>"} names the source, which tells
+		// nobody. The source is not written: not its rows, not its version.
+		// Copied assignees are told "assigned" as create_task's are; the
+		// creator and each copied assignee are considered for a watch after
+		// the commit. An archived source copies; the copy is never archived.
+		//
+		// Refuses: not_found (no source), review_locked (the source reviews a
+		// draft), nested_transaction, failed (the database refused; logged,
+		// everything rolled back). Answers the new task's id.
+		std::expected<long long, task_error> copy_task(const copy_request& request, long long actor_id);
+
 		// Version-checked like update_task and move_task below, and for the
 		// same reason: archiving is a write that acts on what the caller was
 		// looking at, and a board rendered before someone else archived (or
@@ -977,8 +993,9 @@ namespace tasks
 		// post_comment_locked wrote into.
 		void engage_watches_for_comment(long long task_id, long long author_id, const posted_comment& posted);
 		// A review write's watch work after its commit (consider_auto_watch,
-		// engage_watches_for_comment): a failure is logged and its queued
-		// changes forgotten, and the committed write still answers success.
+		// engage_watches_for_comment), and copy_task's: a failure is logged
+		// and its queued changes forgotten, and the committed write still
+		// answers success.
 		void after_review_commit(std::string_view what, const std::function<void()>& work) noexcept;
 		void forget_queued() noexcept;
 
