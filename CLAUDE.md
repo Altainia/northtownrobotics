@@ -147,6 +147,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
   "Who can open it" only hides a link
 - `docs/superpowers/specs/2026-12-17-checklists-copy-search-design.md` — checklists on a task (Part 1: per-row writes that
   never raise the task's version, the 5 s task page, the card's count), and the copy (Part 2) and search (Part 3) built on them
+- `docs/superpowers/specs/2026-12-17-attendance-lettering-design.md` — attendance schedules and lettering: meetings, a
+  threshold and assigned students, credit as the overlap of visits with a forgotten sign-out counting 0, standing decided in
+  integers, the coach's card and the student's closed fold
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -493,7 +496,8 @@ the Unicode spaces included, one space), `display_name_refusal` (empty, `@`, ove
 character or one that draws nothing, of any category, from our own table `draws_nothing`: invisible Cf
 and the tag characters, the variation selectors, the Hangul fillers, the blank Braille pattern and the
 rest; or not valid UTF-8) and `display_name_key` (ASCII
-letters lower-cased), stored as `auth_user.display_name_key` under the unique index
+letters lower-cased); `draws_no_text` (text of nothing but spaces, control characters and characters that draw nothing) is the
+one "blank" rule, shared with checklist names and items and schedule names, stored as `auth_user.display_name_key` under the unique index
 `idx_auth_user_display_name_key`, which **is** the taken-name check: `create_user` and
 `user_db::set_display_name` let the insert or update fail and turn that one constraint
 (`is_display_name_clash`) into "That name is already in use. Choose another." (`create_error::
@@ -1111,6 +1115,35 @@ text changed to the search address (Enter presses the page's first submit button
 bell pressed after typing lands on the search). **A board `/find/` path ticks every 5 s, and a tick re-reads the board
 whenever a query is in force** (a description edit raises no board revision); the Archive ticks at 60 s.
 
+Attendance schedules and lettering (spec `2026-12-17-attendance-lettering-design.md`) is complete. **Storage**:
+`attendance_schedule`, `attendance_meeting` and `attendance_schedule_student` (attendance v2), written by
+`attendance::schedule_db` (a friend of `attendance_db`, sharing its connection; every write one immediate transaction that
+re-reads what it depends on, a refusal rolled back); a student's assignments are deleted by `purge_user` and by
+`on_role_change` away from Student (raw SQL on auth's session, guarded for an unmigrated domain), and `assign` re-reads every
+role under its lock. **The rules** are pure: `src/attendance/lettering.{hpp,cpp}` (a meeting's credit is the overlap of the
+day's visits from `derive_day`, the time after an unpaired arrival counting 0 and marking the meeting "Needs a sign-out";
+a meeting has ended at `end <= now`; figures and standing in integers, so far and best possible rounded down and needs
+rounded up, so 79.6% never reads 80%; standings No meetings, Can't reach, Close, On track, Met, Lettered, Did not letter)
+and `src/attendance/schedule_rules.{hpp,cpp}` (names 1–80 characters, unique ignoring ASCII case; the threshold a whole
+percent 1–100, 80 by default; overlap; `plan_pattern`, at most 366 days; 1,000 meetings a schedule; the sentences). **The
+screens** are `/attendance/schedules[/new | /<id>[/edit | /meetings/new | /meetings/pattern | /meetings/<mid> |
+/students/assign | /students/<uid>]]` for `view_attendance` (anything else the 404; nothing is mounted under them), the
+**Schedules** tab after Team by day, built by `make_schedules_view` over `schedules_screen_base`
+(`src/attendance/schedules_screen.{hpp,cpp}`: `may_write`, the press re-check through `check_schedules_press`, and `go_to`, the
+in-session navigation with a carried notice, through `render_context::navigate`, which `northtown_app` sets to
+`navigate_now`); a new sub-route goes in both of the factory's switches, so the no-zone screen
+answers it too. A schedule's page (`schedule_page.{hpp,cpp}`) holds Edit, Delete schedule…, the at-risk table, the meetings
+(one at a time, or a pattern in two steps with and without scripts: Next counts, Add re-plans under the lock and says what
+it added and skipped) and the students (Assign students…, Change… the from date, Remove, each removal asked first). **The
+coach's card** (`lettering_card.{hpp,cpp}`) follows the correction log on a student's record for `may_view_team`: figures,
+the standing pill, a server-built chart (bars, the threshold, the running line as an SVG path, each bar's words visually
+hidden) and Recent meetings with **Correct…** opening the record's own `#correct-dialog`; "Show all N meetings" is a closed
+`ui::add_disclosure`. **The student's own record** ends with `#lettering`, a `ui::add_disclosure` "Lettering requirements"
+drawn closed on every visit (never from the route, a toggle or the session), holding the same cards with no standing and no
+Correct…, and `#lettering-note`; with no assignment nothing is drawn. **With the team zone unset** the schedules screens and
+the cards show `add_no_zone`, never figures in UTC (confirmed with the coaches). Nothing about standing is mailed, put in the
+bell or shown to parents; the schedules screens tick on the 60 s period and are never redrawn by a tick.
+
 ## Project-specific hazards
 
 **`media/` is not in this repository and must not be committed.** It holds student photographs,
@@ -1534,15 +1567,19 @@ the files in `media/documents/` are nobody's), every document highlight, which r
 person last opened `/documents`, the mail outbox, and attendance: every student's
 attendance number and who held each number when (the history every terminal entry is credited
 through), every entry the terminal sent and every correction to them, which forgotten sign-out
-notices each student has seen, and the roster change log the door terminal syncs from.
+notices each student has seen, and the roster change log the door terminal syncs from, and every lettering schedule
+with its meetings and assigned students.
 None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
-**`tasks` and `documents` are at version 3; `media`, `draft` and `auth` are at version 2; every other domain is at its baseline.** A fresh database gets every table
+**`tasks` and `documents` are at version 3; `media`, `draft`, `auth` and `attendance` are at version 2; every other domain is at its baseline.** A fresh database gets every table
 from `createTables()` (`db::open_domain`: connect, map, then `db::migrator::run`) and is stamped at the
 domain's newest version. `media`'s one delta (`media::media_migrations()`) adds `alumni.ordinal` under a
 `pragma_table_info` guard, and the startup scan fills it. `draft`'s adds `draft_submission` and `draft_sent_back`,
 `tasks`' v2 adds `task_review` and `task_review_settings` and its v3 `task_checklist` and `task_checklist_item` (each under a
-`sqlite_master` guard; `tests/task_migration_fixture.hpp` builds a v2 database for the v3 test), and `auth`'s sets every
+`sqlite_master` guard; `tests/task_migration_fixture.hpp` builds a v2 database for the v3 test), `attendance`'s v2 adds
+`attendance_schedule`, `attendance_meeting` and `attendance_schedule_student` (`attendance_migrations()`, each under a
+`sqlite_master` guard, its indexes `idx_attendance_schedule_name_key`, `idx_attendance_meeting_schedule_day`,
+`idx_attendance_schedule_student_pair` and `idx_attendance_schedule_student_user` made in the opener), and `auth`'s sets every
 parent holding the drafting grant to upload-only (`auth::auth_migrations()`), and `documents`' adds
 `document.highlighted_at` / `highlight_until` (each under a `pragma_table_info` guard), `document_highlight_role` and
 `document_seen` (each under a `sqlite_master` guard), and its v3 `document.url` (`text not null default ''`, under a
@@ -1596,7 +1633,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Sixty-eight headers (and one stylesheet entry, last) hold rules that used to exist, or would
+Sixty-nine headers (and one stylesheet entry, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -1646,7 +1683,7 @@ delete needed the documents' test for a busy database. The forty-eighth and fort
 and `set_cookie_header`, came with Google sign-in: one way to prove and make a sign-in change, and one
 guard on every hand-written cookie. The fiftieth to fifty-third, `upload_send`, `gallery`,
 `small_copy` and `gallery_display`, came with the test-drive feedback: one way to send an image, one gallery
-for pages and robots, and one rule for an image's smaller copy. The fifty-fourth, `album_state`, came with the album editor, so that the editor, the preview and Publish read an album's draft one way. The fifty-fifth to fifty-seventh, `editor_anchors`, `picture_url` and `people_order`, came with people as cards, so that a Used in link and the editor it opens spell an anchor one way, a tile and a card find a picture one way, and the people screen, its drop and the public sections share one order. The fifty-eighth, `photo_choices`, came with the photo questions, so that Save asks about exactly the photos it will delete. The fifty-ninth, `form_switch`, came with switches, so that every on/off choice is drawn and announced one way. The sixtieth and sixty-first, `toast` and `page_order`, came with the toasts and drag batch, so that every confirmation is said one way and the Pages list, its drop and its Move buttons place a page one way. The sixty-second to sixty-fifth, `word_diff`, `md_runs`, `draft_changes` with `live_payload`, and `review_comment`, came with draft review, so that the changes view, its comment links and a comment's quote read one change model. The sixty-sixth and sixty-seventh, `list_order` and `list_move`, came with the Sponsors list, so that every list ordered live outside drafts stamps, places, records and withdraws one way. The sixty-eighth, `form_actions`, came with the forms polish, so that every form, popup and question puts its buttons in one order. Adding another copy of any of these is the specific mistake
+for pages and robots, and one rule for an image's smaller copy. The fifty-fourth, `album_state`, came with the album editor, so that the editor, the preview and Publish read an album's draft one way. The fifty-fifth to fifty-seventh, `editor_anchors`, `picture_url` and `people_order`, came with people as cards, so that a Used in link and the editor it opens spell an anchor one way, a tile and a card find a picture one way, and the people screen, its drop and the public sections share one order. The fifty-eighth, `photo_choices`, came with the photo questions, so that Save asks about exactly the photos it will delete. The fifty-ninth, `form_switch`, came with switches, so that every on/off choice is drawn and announced one way. The sixtieth and sixty-first, `toast` and `page_order`, came with the toasts and drag batch, so that every confirmation is said one way and the Pages list, its drop and its Move buttons place a page one way. The sixty-second to sixty-fifth, `word_diff`, `md_runs`, `draft_changes` with `live_payload`, and `review_comment`, came with draft review, so that the changes view, its comment links and a comment's quote read one change model. The sixty-sixth and sixty-seventh, `list_order` and `list_move`, came with the Sponsors list, so that every list ordered live outside drafts stamps, places, records and withdraws one way. The sixty-eighth, `form_actions`, came with the forms polish, so that every form, popup and question puts its buttons in one order. The sixty-ninth, `lettering`, came with attendance lettering, so that the card, the at-risk table and the student's fold read a student's standing one way. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/md_editor.hpp` and `resources/js/md_editor.js` — a Markdown field's editor.**
@@ -2036,6 +2073,12 @@ without JavaScript a box the server built ticked **could not be unticked**: "Als
 photo" deleted the photo anyway, and an unticked Published saved published. Plain mode posts the
 whole page form on every submit, which is what makes "absent" mean "unticked"; with Ajax on it
 defers to Wt unchanged. `docs/known-issues.md` has what it does not cover.
+
+**`src/attendance/lettering.hpp` — a student's standing against a schedule.** `attendance::credit_for` (a meeting's credit from
+the day's visits), the figures (scheduled, credited, to come, so far, best possible, needs) and `standing_of`, all in
+integers and pure, with the words a person reads (`standing_text`, `needs_text`). The card, the at-risk table, the schedules
+list and the student's fold read it, and the card's pill and percentages are drawn by `lettering_card.hpp`'s helpers for
+both the card and the table. **A second calculation is the copy that disagrees with the card.**
 
 **`src/display/date_format.hpp` — every date and time a person reads.** `display::long_date`,
 `plain_date`, `date_range`, `bell_date`, `clock` and `date_time` take a `display::date_format`
