@@ -980,6 +980,17 @@ target_include_directories(test_lettering PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_lettering PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_lettering)
 
+# test_schedule_rules — a schedule's name and threshold, a meeting's times and
+# overlap, and the pattern planner with its refusals and sentences.
+add_executable(test_schedule_rules test_schedule_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/schedule_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/lettering.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp)
+target_include_directories(test_schedule_rules PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_schedule_rules PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_schedule_rules)
+
 # test_form_field — add_password_field: the WPasswordEdit and its Show/Hide
 # toggle. form_field.cpp alone, because the helper depends on nothing else.
 add_executable(test_form_field test_form_field.cpp
