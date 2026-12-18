@@ -12,9 +12,12 @@
 #include "attendance_record_fixture.hpp"
 #include "attendance/attendance_routes.hpp"
 #include "attendance/schedule_db.hpp"
+#include "attendance/schedule_page.hpp"
 #include "attendance/schedules_view.hpp"
 #include "attendance/team_clock.hpp"
 #include "auth/role.hpp"
+#include "toast_capture.hpp"
+#include "widgets/confirm_popup.hpp"
 
 // The schedules screens (attendance/schedules_view.cpp, spec
 // 2026-12-17-attendance-lettering-design.md, "The screens"): the list, New
@@ -355,4 +358,307 @@ TEST_CASE("a press after the zone was unset writes nothing", "[schedules_view]")
 		CHECK(html.find(R"(id="attendance-no-zone")") != std::string::npos);
 		CHECK(html.find(R"(id="attendance-schedule-new-open")") == std::string::npos);
 	}
+}
+
+namespace
+{
+	// Present from `from` to `to` on `day` (a paired visit).
+	void attend(record_fixture& r, long long who, year_month_day day, minutes from, minutes to)
+	{
+		r.press(who, local(day, 0h, from));
+		r.press(who, local(day, 0h, to));
+	}
+
+	long long student(record_fixture& r, const std::string& username, const std::string& name)
+	{
+		return r.fixture.users.create_user(username, name, auth::role::student, auth::actor::user(r.root))->user_id;
+	}
+
+	// The position of each row id in the rendered page, as listed.
+	std::size_t row_at(const std::string& html, long long uid)
+	{
+		const auto at = html.find(R"(id="attendance-at-risk-)" + std::to_string(uid) + '"');
+		REQUIRE(at != std::string::npos);
+		return at;
+	}
+
+	std::string at_risk_row(const std::string& html, long long uid)
+	{
+		const auto at    = row_at(html, uid);
+		const auto start = html.rfind("<tr", at);
+		const auto end   = html.find("</tr>", at);
+		return html.substr(start, end - start);
+	}
+
+	// The first widget of type T under `root`, depth first.
+	template<class T>
+	T* find_of_type(Wt::WWidget& root)
+	{
+		if(auto* const found = dynamic_cast<T*>(&root))
+		{
+			return found;
+		}
+		for(auto* const child: root.children())
+		{
+			if(auto* const found = find_of_type<T>(*child))
+			{
+				return found;
+			}
+		}
+		return nullptr;
+	}
+
+	attendance::schedule_page& page_of(Wt::WWidget& widget)
+	{
+		auto* const page = dynamic_cast<attendance::schedule_page*>(&widget);
+		REQUIRE(page != nullptr);
+		return *page;
+	}
+} // namespace
+
+TEST_CASE("the at-risk table puts the furthest behind first", "[schedules_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	const auto                 amy = student(f.r, "amy", "Amy");
+	const auto                 bo  = student(f.r, "bo", "Bo");
+	// Five ended meetings (Nov 16–20, 3 h each) and one to come (Nov 30).
+	const auto id = *f.schedules.create("Build season", "80");
+	for(const auto day: {2026y / November / 16, 2026y / November / 17, 2026y / November / 18, 2026y / November / 19,
+	                     2026y / November / 20, 2026y / November / 30})
+	{
+		REQUIRE(f.schedules.add_meeting(id, attendance::meeting{.day = day, .start = 15h, .end = 18h}));
+	}
+	const std::vector<year_month_day> ended{2026y / November / 16, 2026y / November / 17, 2026y / November / 18,
+	                                        2026y / November / 19, 2026y / November / 20};
+	// Amy: all five (Met). Bo: four (On track). Ria: three and 2 h 41 m
+	// (Close, needs 91%). Sam: three (Can't reach).
+	for(std::size_t i = 0; i < 5; ++i)
+	{
+		attend(f.r, amy, ended[i], 15h, 18h);
+		if(i < 4)
+		{
+			attend(f.r, bo, ended[i], 15h, 18h);
+		}
+		if(i < 3)
+		{
+			attend(f.r, f.r.ria, ended[i], 15h, 18h);
+			attend(f.r, f.r.sam, ended[i], 15h, 18h);
+		}
+	}
+	attend(f.r, f.r.ria, ended[3], 15h, 17h + 41min);
+	REQUIRE(f.schedules.assign(id, {amy, bo, f.r.ria, f.r.sam}, 2026y / November / 1) == 4);
+
+	auto widget = f.open(attendance::schedule_path(id));
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK(html.find(R"(id="attendance-at-risk")") != std::string::npos);
+	CHECK(text_of(*widget, "attendance-at-risk-heading") == "At risk");
+	CHECK(html.find("Every assigned student, the furthest behind first") != std::string::npos);
+	CHECK(row_at(html, f.r.sam) < row_at(html, f.r.ria));
+	CHECK(row_at(html, f.r.ria) < row_at(html, bo));
+	CHECK(row_at(html, bo) < row_at(html, amy));
+
+	const auto close = cells_of(at_risk_row(html, f.r.ria));
+	REQUIRE(close.size() == 5);
+	CHECK(close[0] == "Ria");
+	CHECK(close[4] == "Close — needs 91% of what's left");
+	CHECK(at_risk_row(html, f.r.ria).find("lettering-standing-close") != std::string::npos);
+	CHECK(at_risk_row(html, f.r.sam).find("attendance/student/" + std::to_string(f.r.sam) + '"') !=
+	      std::string::npos);
+	CHECK(cells_of(at_risk_row(html, amy))[4] == "Met");
+	CHECK(cells_of(at_risk_row(html, f.r.sam))[4] == "Can't reach");
+	CHECK(cells_of(at_risk_row(html, bo))[4] == "On track");
+
+	CHECK(text_of(*widget, "attendance-schedule-facts") ==
+	      "Needs 80% of scheduled time · Nov 16, 2026 to Nov 30, 2026 · "
+	      "6 meetings");
+}
+
+TEST_CASE("with nobody assigned, the at-risk table says so", "[schedules_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	const auto                 id     = *f.schedules.create("Camp", "75");
+	auto                       widget = f.open(attendance::schedule_path(id));
+	REQUIRE(widget != nullptr);
+	CHECK(text_of(*widget, "attendance-at-risk-empty") == "No students are assigned yet.");
+	CHECK(text_of(*widget, "attendance-schedule-facts") == "Needs 75% of scheduled time · No meetings yet");
+	CHECK(render(*widget).find("<table") == std::string::npos);
+}
+
+TEST_CASE("Edit changes the name and threshold, and the figures follow", "[schedules_view]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	schedules_fixture           f;
+	// Three ended meetings and one to come; Ria 6 h 53 m of 9 h so far.
+	const auto id = *f.schedules.create("Build season", "80");
+	for(const auto day: {2026y / November / 16, 2026y / November / 17, 2026y / November / 18, 2026y / November / 30})
+	{
+		REQUIRE(f.schedules.add_meeting(id, attendance::meeting{.day = day, .start = 15h, .end = 18h}));
+	}
+	attend(f.r, f.r.ria, 2026y / November / 16, 15h, 18h);
+	attend(f.r, f.r.ria, 2026y / November / 17, 15h, 18h);
+	attend(f.r, f.r.ria, 2026y / November / 18, 15h, 15h + 53min);
+	REQUIRE(f.schedules.assign(id, {f.r.ria}, 2026y / November / 1) == 1);
+
+	auto widget = f.open(attendance::schedule_path(id));
+	REQUIRE(widget != nullptr);
+	CHECK(cells_of(at_risk_row(render(*widget), f.r.ria))[4] == "Close — needs 91% of what's left");
+
+	page_of(*widget).open_edit_for_test();
+	auto* const dialog = find_by_id<ui::modal_dialog>(*widget, "attendance-schedule-dialog");
+	REQUIRE(dialog != nullptr);
+	REQUIRE(dialog->is_open());
+	CHECK(f.value_of(*widget, "attendance-schedule-name") == "Build season");
+	CHECK(f.value_of(*widget, "attendance-schedule-threshold") == "80");
+	type_into(*widget, "attendance-schedule-name", "Season");
+	type_into(*widget, "attendance-schedule-threshold", "60");
+	click(*widget, "attendance-schedule-save");
+
+	CHECK_FALSE(dialog->is_open());
+	const auto saved = f.schedules.find(id);
+	REQUIRE(saved.has_value());
+	CHECK(saved->name == "Season");
+	CHECK(saved->threshold == 60);
+	CHECK(toasts.said() == "Saved.");
+	CHECK(text_of(*widget, "attendance-schedule-heading") == "Season");
+	CHECK(cells_of(at_risk_row(render(*widget), f.r.ria))[4] == "On track");
+
+	// A refusal stays in the popup, on its field.
+	page_of(*widget).open_edit_for_test();
+	type_into(*widget, "attendance-schedule-threshold", "0");
+	click(*widget, "attendance-schedule-save");
+	CHECK(dialog->is_open());
+	CHECK(text_of(*widget, "attendance-schedule-threshold-error") == "Enter a whole percentage from 1 to 100.");
+	CHECK(f.schedules.find(id)->threshold == 60);
+}
+
+TEST_CASE("Delete schedule asks first in the spec's words", "[schedules_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	const auto                 id = *f.schedules.create("Build season", "80");
+	REQUIRE(
+	  f.schedules.add_meeting(id, attendance::meeting{.day = 2026y / November / 16, .start = 15h, .end = 18h}));
+	REQUIRE(f.schedules.assign(id, {f.r.ria}, 2026y / November / 1) == 1);
+
+	auto widget = f.open(attendance::schedule_path(id));
+	REQUIRE(widget != nullptr);
+	auto* const confirm = find_of_type<ui::confirm_popup>(*widget);
+	REQUIRE(find_by_id<ui::modal_dialog>(*widget, "attendance-schedule-confirm") != nullptr);
+	REQUIRE(confirm != nullptr);
+
+	page_of(*widget).delete_for_test();
+	CHECK(confirm->is_asking("attendance-schedule-delete"));
+	CHECK(text_of(*widget, "attendance-schedule-delete-explanation") ==
+	      "Its meetings and assignments are removed. Attendance entries are not touched.");
+	CHECK(render(*confirm).find("Delete Build season?") != std::string::npos);
+	click(*widget, "attendance-schedule-delete-safe");
+	CHECK_FALSE(confirm->is_open());
+	CHECK(f.schedules.find(id).has_value());
+
+	page_of(*widget).delete_for_test();
+	page_of(*widget).confirm_for_test();
+	CHECK_FALSE(f.schedules.find(id).has_value());
+	CHECK(f.schedules.meetings_of(id).empty());
+	CHECK(f.schedules.assignments_of(id).empty());
+	CHECK(app.internalPath() == attendance::schedules_root);
+	REQUIRE(f.carried.has_value());
+	CHECK(f.carried->text == "Deleted “Build season”.");
+	CHECK(f.carried->focus_id == "attendance-schedules-heading");
+}
+
+TEST_CASE("without scripts the delete question is in place, safe first", "[schedules_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication  app{environment};
+	schedules_fixture f;
+	const auto        id     = *f.schedules.create("Build season", "80");
+	auto              widget = f.open(attendance::schedule_path(id));
+	REQUIRE(widget != nullptr);
+
+	// Edit is a link to its page.
+	{
+		const auto html = render(*widget);
+		const auto at   = html.find(R"(id="attendance-schedule-edit-open")");
+		REQUIRE(at != std::string::npos);
+		const auto tag = html.substr(html.rfind('<', at), html.find('>', at) - html.rfind('<', at));
+		CHECK(tag.rfind("<a", 0) == 0);
+		CHECK(tag.find(attendance::schedule_edit_path(id).substr(1) + '"') != std::string::npos);
+	}
+
+	page_of(*widget).delete_for_test();
+	const auto html   = render(*widget);
+	const auto safe   = html.find(R"(id="attendance-schedule-delete-safe")");
+	const auto action = html.find(R"(id="attendance-schedule-delete-action")");
+	REQUIRE(safe != std::string::npos);
+	REQUIRE(action != std::string::npos);
+	CHECK(safe < action);
+	CHECK(html.substr(html.rfind('<', safe), html.find('>', safe) - html.rfind('<', safe)).find("autofocus") !=
+	      std::string::npos);
+	CHECK(html.find("Its meetings and assignments are removed. Attendance entries are not touched.") !=
+	      std::string::npos);
+
+	click(*widget, "attendance-schedule-delete-action");
+	CHECK_FALSE(f.schedules.find(id).has_value());
+	CHECK(app.internalPath() == attendance::schedules_root);
+	REQUIRE(f.carried.has_value());
+	CHECK(f.carried->text == "Deleted “Build season”.");
+}
+
+TEST_CASE("without scripts Edit is its own page", "[schedules_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication  app{environment};
+	schedules_fixture f;
+	const auto        id     = *f.schedules.create("Build season", "80");
+	auto              widget = f.open(attendance::schedule_edit_path(id));
+	REQUIRE(widget != nullptr);
+	CHECK(text_of(*widget, "attendance-schedule-heading") == "Build season");
+	CHECK(f.value_of(*widget, "attendance-schedule-name") == "Build season");
+	type_into(*widget, "attendance-schedule-threshold", "70%");
+	click(*widget, "attendance-schedule-save");
+	CHECK(f.schedules.find(id)->threshold == 70);
+	CHECK(app.internalPath() == attendance::schedule_path(id));
+	REQUIRE(f.carried.has_value());
+	CHECK(f.carried->text == "Saved.");
+	CHECK(f.carried->focus_id == "attendance-schedule-heading");
+}
+
+TEST_CASE("a schedule deleted in another tab answers the next press", "[schedules_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	const auto                 id     = *f.schedules.create("Build season", "80");
+	auto                       widget = f.open(attendance::schedule_path(id));
+	REQUIRE(widget != nullptr);
+	page_of(*widget).open_edit_for_test();
+	REQUIRE(f.schedules.remove(id));
+	click(*widget, "attendance-schedule-save");
+	CHECK(page_of(*widget).summary_text() == "That schedule no longer exists.");
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "attendance-schedule-dialog")->is_open());
+	// Redrawn without anything that writes.
+	const auto html = render(*widget);
+	CHECK(html.find(R"(id="attendance-schedule-edit-open")") == std::string::npos);
+	CHECK(html.find(R"(id="attendance-schedule-delete-open")") == std::string::npos);
+}
+
+TEST_CASE("an unknown schedule id is the 404", "[schedules_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	const auto                 id = *f.schedules.create("Build season", "80");
+	CHECK(f.open(attendance::schedule_path(id + 1)) == nullptr);
+	CHECK(f.open(attendance::schedule_edit_path(id + 1)) == nullptr);
+	CHECK(f.open(attendance::schedule_edit_path(id)) != nullptr);
 }

@@ -1,8 +1,9 @@
 @use 'variables' as v;
 
 // Lettering schedules (spec 2026-12-17-attendance-lettering-design.md): the
-// schedules list and each schedule's page (src/attendance/schedules_view.cpp).
-// Every colour is a role (_variables.scss); nothing here paints one yet.
+// schedules list and each schedule's page (src/attendance/schedules_view.cpp,
+// schedule_page.cpp).
+// Every color is a role (_variables.scss), each pair already measured.
 
 // "+ New schedule", between the heading and the list.
 .attendance-schedules-actions {
@@ -12,4 +13,60 @@
 // The list's counts read as figures, lined up in their columns.
 .attendance-schedules-list td {
   font-variant-numeric: tabular-nums;
+}
+
+// A schedule's page: Edit and Delete schedule under its facts.
+.attendance-schedule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-sm;
+  margin-block: v.$space-sm v.$space-md;
+}
+
+.attendance-schedule-back {
+  display: inline-block;
+  margin-block-end: v.$space-sm;
+}
+
+.attendance-at-risk-table td {
+  font-variant-numeric: tabular-nums;
+}
+
+// The coach's standing pill in the At risk table. The words carry the
+// standing; the fill repeats it (WCAG 1.4.1), each an existing measured pair
+// in both palettes: the Live pill's for On track, Met and Lettered, the
+// warning panel's for Close, the danger words on the raised fill (with a
+// danger edge, decoration) for Can't reach and Did not letter, and the Not on
+// site pill's for No meetings.
+.lettering-standing {
+  display: inline-block;
+  padding: 0.125rem v.$space-sm;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.lettering-standing-on-track,
+.lettering-standing-met,
+.lettering-standing-lettered {
+  background: v.role(pill-live-tint);
+  color: v.role(pill-live);
+}
+
+.lettering-standing-close {
+  background: v.role(warning-tint);
+  color: v.role(warning-text);
+}
+
+.lettering-standing-cant-reach,
+.lettering-standing-did-not-letter {
+  background: v.role(raised);
+  color: v.role(danger);
+  box-shadow: inset 0 0 0 1px v.role(danger);
+}
+
+.lettering-standing-none {
+  background: v.role(pill-off-tint);
+  color: v.role(pill-off);
 }

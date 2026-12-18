@@ -3,19 +3,18 @@
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
 #include <Wt/WEnvironment.h>
-#include <Wt/WFormWidget.h>
 #include <Wt/WLink.h>
 #include <Wt/WPushButton.h>
 
-#include <functional>
 #include <optional>
 #include <utility>
 
 #include "attendance/attendance_db.hpp"
+#include "attendance/schedule_page.hpp"
+#include "attendance/schedules_screen.hpp"
 #include "auth/capability.hpp"
 #include "display/date_format.hpp"
 #include "widgets/button.hpp"
-#include "widgets/focus.hpp"
 #include "widgets/form_actions.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/modal_dialog.hpp"
@@ -122,156 +121,6 @@ namespace attendance
 		using ui::add_paragraph;
 		using ui::add_row;
 
-		constexpr std::string_view schedule_heading_id = "attendance-schedule-heading";
-
-		bool scripted()
-		{
-			return Wt::WApplication::instance()->environment().ajax();
-		}
-
-		// What every schedules screen keeps from the render_context, which is
-		// a stack local that dies when the render returns.
-		struct schedules_deps
-		{
-			attendance_db&                             store;
-			auth::user_db&                             users;
-			const display::date_format&                formats;
-			now_fn                                     now;
-			ui::actor_check                            check;
-			std::function<void(admin::carried_notice)> carry_notice;
-		};
-
-		schedules_deps deps_of(const render_context& ctx, now_fn now)
-		{
-			return schedules_deps{.store        = *ctx.attendance,
-			                      .users        = ctx.users,
-			                      .formats      = ctx.formats,
-			                      .now          = std::move(now),
-			                      .check        = ui::make_actor_check(ctx),
-			                      .carry_notice = ctx.carry_notice};
-		}
-
-		// What a page without JavaScript, or a popup that navigated, left for
-		// this screen: said as a toast, and the focus put where it was
-		// carried. Plain HTML has no script to move the focus, so a page load
-		// reads autofocus.
-		void say_carried(attendance_frame& frame, Wt::WContainerWidget& root, const render_context& ctx)
-		{
-			if(ctx.carried_notice.empty())
-			{
-				return;
-			}
-			frame.status().announce(ctx.carried_notice, ctx.carried_note);
-			if(ctx.carried_focus.empty())
-			{
-				return;
-			}
-			auto* const target = root.findById(ctx.carried_focus);
-			if(target == nullptr)
-			{
-				return;
-			}
-			if(dynamic_cast<Wt::WFormWidget*>(target) == nullptr && dynamic_cast<Wt::WAnchor*>(target) == nullptr)
-			{
-				target->setAttributeValue("tabindex", "-1");
-			}
-			if(scripted())
-			{
-				ui::focus_in_place({ctx.carried_focus});
-				return;
-			}
-			target->setAttributeValue("autofocus", "autofocus");
-		}
-
-		// After a refusal of the whole press, the frame's summary says why.
-		void close_toward_summary(ui::modal_dialog* dialog, attendance_frame& frame)
-		{
-			if(dialog == nullptr || !dialog->is_open())
-			{
-				return;
-			}
-			if(frame.status().summary() != nullptr)
-			{
-				dialog->return_focus_to(*frame.status().summary());
-			}
-			dialog->close();
-		}
-
-		// A schedules screen whose body is drawn again, into a new container
-		// each time (a rebuild may hold buttons, which Wt draws reliably only
-		// inside a container that is itself new), under the frame's status.
-		class schedules_screen_base: public attendance_frame
-		{
-		public:
-			schedules_screen_base(schedules_deps deps, const std::string& status_id):
-			  attendance_frame{tab::schedules, std::nullopt, status_id},
-			  m_deps{std::move(deps)},
-			  m_db{m_deps.store, people_from(m_deps.users)}
-			{
-				m_outer = body()->addNew<Wt::WContainerWidget>();
-			}
-
-		protected:
-			virtual void draw(Wt::WContainerWidget* host) = 0;
-
-			void rebuild()
-			{
-				m_outer->clear();
-				draw(m_outer->addNew<Wt::WContainerWidget>());
-			}
-
-			// The press's re-check. False when the press must stop: signed out
-			// (nothing more may be touched), or refused, in which case the
-			// popup (when open) is closed, the screen redrawn without its
-			// controls and the summary says why.
-			bool may_write(ui::modal_dialog* dialog)
-			{
-				const auto checked = check_schedules_press(m_deps.check);
-				if(checked.what == press_check::verdict::signed_out)
-				{
-					return false;
-				}
-				if(checked.what == press_check::verdict::refused)
-				{
-					close_toward_summary(dialog, *this);
-					m_controls = false;
-					rebuild();
-					report(checked.sentence);
-					return false;
-				}
-				return true;
-			}
-
-			// Created: the schedule's page says so (carried across the
-			// navigation, since a toast raised before a path change is
-			// dropped with it) and focuses its heading.
-			void go_to_created(long long id, ui::modal_dialog* dialog)
-			{
-				const auto made = m_db.find(id);
-				if(m_deps.carry_notice)
-				{
-					m_deps.carry_notice({.text     = "Created “" + (made ? made->name : std::string{}) + "”.",
-					                     .focus_id = std::string{schedule_heading_id},
-					                     .note     = {}});
-				}
-				if(dialog != nullptr && dialog->is_open())
-				{
-					dialog->close();
-				}
-				// Emits internalPathChanged: the schedule's page is drawn in
-				// place of this screen (without JavaScript, the post is
-				// answered with a redirect to it).
-				Wt::WApplication::instance()->setInternalPath(schedule_path(id), true);
-			}
-
-			schedules_deps m_deps;
-			schedule_db    m_db;
-			// False once a press found view_attendance or the zone gone: the
-			// screen is drawn without anything that writes.
-			bool                  m_controls{true};
-			Wt::WContainerWidget* m_outer{nullptr};
-		};
-
 		// The form's actions: Cancel (a close request in the popup, a link
 		// back to the list on the page), then Create schedule.
 		Wt::WPushButton* add_create_actions(Wt::WContainerWidget* parent, bool popup)
@@ -309,7 +158,7 @@ namespace attendance
 				// update.
 				m_dialog = body()->addNew<ui::modal_dialog>("attendance-schedule-dialog", "New schedule");
 				rebuild();
-				say_carried(*this, *this, ctx);
+				say_schedules_carried(*this, *this, ctx);
 			}
 
 		private:
@@ -415,7 +264,9 @@ namespace attendance
 					m_dialog_status.report(mark_schedule_refusal(m_fields, made.error()));
 					return;
 				}
-				go_to_created(*made, m_dialog);
+				const auto created = m_db.find(*made);
+				go_to(schedule_path(*made), "Created “" + (created ? created->name : std::string{}) + "”.",
+				      schedule_heading_id, m_dialog);
 			}
 
 			ui::modal_dialog*    m_dialog{nullptr};
@@ -471,36 +322,12 @@ namespace attendance
 					report(mark_schedule_refusal(m_fields, made.error()));
 					return;
 				}
-				go_to_created(*made, nullptr);
+				const auto created = m_db.find(*made);
+				go_to(schedule_path(*made), "Created “" + (created ? created->name : std::string{}) + "”.",
+				      schedule_heading_id, nullptr);
 			}
 
 			schedule_form_fields m_fields;
-		};
-
-		// /attendance/schedules/<id>: its name for now. The page's meetings,
-		// students and at-risk table are drawn here as they arrive (plan
-		// Tasks 6 to 8).
-		class schedule_screen: public schedules_screen_base
-		{
-		public:
-			schedule_screen(schedules_deps deps, const render_context& ctx, long long id):
-			  schedules_screen_base{std::move(deps), "attendance-schedule"}, m_id{id}
-			{
-				rebuild();
-				say_carried(*this, *this, ctx);
-			}
-
-		private:
-			void draw(Wt::WContainerWidget* host) override
-			{
-				const auto s = m_db.find(m_id);
-				add_heading(host, "h2", s ? s->name : std::string{})->setId(std::string{schedule_heading_id});
-				auto* const back = host->addNew<Wt::WAnchor>(ui::page_link(std::string{schedules_root}));
-				back->setId("attendance-schedule-back");
-				ui::set_plain_text(back, "All schedules");
-			}
-
-			long long m_id;
 		};
 
 		// Any schedules screen while the team's zone is unset: its heading,
@@ -535,6 +362,7 @@ namespace attendance
 			heading_id = "attendance-schedule-new-heading";
 			break;
 		case page::schedule:
+		case page::edit:
 		{
 			const auto found = schedules.find(which.schedule_id);
 			if(!found.has_value())
@@ -557,7 +385,7 @@ namespace attendance
 			return no_zone_screen(heading, heading_id);
 		}
 
-		auto deps = deps_of(ctx, std::move(now));
+		auto deps = schedules_deps_of(ctx, std::move(now));
 		switch(which.what)
 		{
 		case page::list:
@@ -565,7 +393,10 @@ namespace attendance
 		case page::new_schedule:
 			return std::make_unique<new_schedule_screen>(std::move(deps));
 		case page::schedule:
-			return std::make_unique<schedule_screen>(std::move(deps), ctx, which.schedule_id);
+		case page::edit:
+			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id,
+			                                       which.what == page::edit ? schedule_page::mode::edit
+			                                                                : schedule_page::mode::page);
 		default:
 			return nullptr;
 		}

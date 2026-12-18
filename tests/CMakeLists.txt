@@ -1611,9 +1611,12 @@ target_link_libraries(test_student_record_view PRIVATE Catch2::Catch2WithMain Wt
 catch_discover_tests(test_student_record_view)
 
 # test_schedules_view — the lettering schedules screens: the list, New
-# schedule (popup and page), the press re-checks, and the no-zone sentence.
+# schedule (popup and page), a schedule's page (Edit, Delete schedule, At
+# risk), the press re-checks, and the no-zone sentence.
 add_executable(test_schedules_view test_schedules_view.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/schedules_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/schedules_screen.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/schedule_page.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/student_record_view.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/correct_day.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/year_calendar.cpp

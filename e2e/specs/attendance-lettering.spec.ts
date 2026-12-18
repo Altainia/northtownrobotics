@@ -87,7 +87,8 @@ function loadSqlite(): Sqlite {
 // there is one. Straight from the server's database: nothing on the server
 // holds the schedules in memory, and the screens do not update in place, so a
 // page drawn after this reads the rows as they are. (A schedule's own Delete
-// schedule… arrives with its page; this cleans up whatever a failed test left.)
+// schedule… is what the tests themselves press; this cleans up whatever a
+// failed test left, whatever state its page was left in.)
 async function deleteScheduleIfPresent(page: Page, name: string) {
   const db = new (loadSqlite().DatabaseSync)(serverDatabaseFile);
   try {
@@ -159,6 +160,43 @@ test('a coach creates a schedule from the Schedules tab', async ({ browser }) =>
     await expect(page.locator('#attendance-schedule-name-error')).toHaveText('Another schedule already has that name.');
     await expect(page.locator('#attendance-schedule-name')).toHaveAttribute('aria-invalid', 'true');
     await expect(page.locator('#attendance-schedule-name')).toHaveValue(name.toUpperCase());
+  } finally {
+    await deleteScheduleIfPresent(page, name);
+    await context.close();
+  }
+});
+
+test('Delete schedule asks, then removes it', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const name = `E2E lettering ${Date.now().toString(36)}`;
+  const { context, page } = await adminPage(browser);
+  try {
+    await newSchedule(page, name);
+    await expect(page.locator('#attendance-schedule-facts')).toHaveText('Needs 80% of scheduled time · No meetings yet');
+    await expect(page.locator('#attendance-at-risk-empty')).toHaveText('No students are assigned yet.');
+
+    // Asked first, in the spec's words; Cancel keeps it.
+    const confirm = page.locator('dialog#attendance-schedule-confirm');
+    await clickSettled(page, '#attendance-schedule-delete-open');
+    await expect(confirm).toBeVisible();
+    await expect(confirm.getByRole('heading', { name: `Delete ${name}?` })).toBeVisible();
+    await expect(page.locator('#attendance-schedule-delete-explanation')).toHaveText(
+      'Its meetings and assignments are removed. Attendance entries are not touched.',
+    );
+    await expect(page.locator('#attendance-schedule-delete-safe')).toBeFocused();
+    await clickSettled(page, '#attendance-schedule-delete-safe');
+    await expect(confirm).toBeHidden();
+    await expect(page.locator('#attendance-schedule-heading')).toHaveText(name);
+
+    // Delete schedule removes it and returns to the list.
+    await clickSettled(page, '#attendance-schedule-delete-open');
+    await expect(confirm).toBeVisible();
+    await clickSettled(page, '#attendance-schedule-delete-action');
+    await expect(page.locator('#attendance-schedules-heading')).toHaveText('Schedules');
+    await expect(page).toHaveURL(/\/attendance\/schedules$/);
+    await expectToast(page, `Deleted “${name}”.`);
+    await expect(page.locator('#attendance-schedules-heading')).toBeFocused();
+    await expect(page.getByRole('link', { name, exact: true })).toHaveCount(0);
   } finally {
     await deleteScheduleIfPresent(page, name);
     await context.close();

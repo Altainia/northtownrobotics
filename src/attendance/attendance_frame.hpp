@@ -63,6 +63,7 @@ namespace attendance
 
 		Wt::WContainerWidget* body() { return m_body; }
 		status_region&        status() { return m_status; }
+		const status_region&  status() const { return m_status; }
 
 		void report(const std::string& message) { m_status.report(message); }
 		void announce(const std::string& message) { m_status.announce(message); }
