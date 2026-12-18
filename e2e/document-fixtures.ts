@@ -60,6 +60,7 @@ export function storedTime(at: Date): string {
 export interface SeededDocument {
   id: number;
   headingId: number;
+  // '' for a link, which has no file.
   file: string;
 }
 
@@ -68,13 +69,16 @@ function documentsDir(): string {
 }
 
 // A heading of its own holding one document visible to `roles`, with `bytes`
-// as its file.
+// as its file; or, given `url`, a link (kind 'link', no file written).
 export function seedDocument(opts: {
   heading: string;
   title: string;
   roles: DocumentRole[];
   bytes: Buffer;
   kind?: string;
+  // A link's address, in its stored form (https://…): the document is a
+  // link, and `bytes`, `kind` and `displayName` are not used.
+  url?: string;
   displayName?: string;
   description?: string;
   // Highlighted now (spec 2026-12-15-document-highlights-design.md):
@@ -93,7 +97,8 @@ export function seedDocument(opts: {
   // ticked for no role counts for nobody at all. Refused below when broken.
   highlight?: { since?: Date; until?: Date; by?: number };
 }): SeededDocument {
-  const kind = opts.kind ?? 'pdf';
+  const isLink = opts.url !== undefined;
+  const kind = isLink ? 'link' : (opts.kind ?? 'pdf');
   if (opts.highlight !== undefined) {
     const recent = (opts.highlight.since ?? new Date()).getTime() > Date.now() - 60 * 60 * 1000;
     const loud = opts.roles.filter((r) => r !== 'parent' && r !== 'mentor');
@@ -118,16 +123,18 @@ export function seedDocument(opts: {
       const row = db
         .prepare(
           'insert into "document" (version, heading_id, title, description, display_name, kind, size_bytes, roles, ' +
-            "position, uploaded_at, uploaded_by) values (0, ?, ?, ?, ?, ?, ?, ?, 1, '2026-12-07T12:00:00.000', 0)",
+            "position, uploaded_at, uploaded_by, url) values (0, ?, ?, ?, ?, ?, ?, ?, 1, '2026-12-07T12:00:00.000', 0, ?)",
         )
         .run(
           headingId,
           opts.title,
           opts.description ?? '',
-          opts.displayName ?? `${opts.title}.${kind}`,
+          isLink ? '' : (opts.displayName ?? `${opts.title}.${kind}`),
           kind,
-          opts.bytes.length,
+          isLink ? 0 : opts.bytes.length,
           roles,
+          // Always named: a fresh database's url column has no default.
+          opts.url ?? '',
         );
       const id = Number(row.lastInsertRowid);
       if (opts.highlight !== undefined) {
@@ -143,9 +150,12 @@ export function seedDocument(opts: {
           ).run(id, ROLE_INDEX[role], since, opts.highlight.by ?? 0);
         }
       }
-      const file = path.join(documentsDir(), `${id}.${kind}`);
-      mkdirSync(documentsDir(), { recursive: true });
-      writeFileSync(file, opts.bytes);
+      let file = '';
+      if (!isLink) {
+        file = path.join(documentsDir(), `${id}.${kind}`);
+        mkdirSync(documentsDir(), { recursive: true });
+        writeFileSync(file, opts.bytes);
+      }
       db.exec('COMMIT');
       return { id, headingId, file };
     } catch (error) {

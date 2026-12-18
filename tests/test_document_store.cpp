@@ -303,3 +303,28 @@ TEST_CASE("add_document refused at commit leaves no row and no file, now or late
 	const auto dir = e.root / "documents";
 	CHECK((!std::filesystem::exists(dir) || std::filesystem::is_empty(dir)));
 }
+
+TEST_CASE("document links: deleting a link removes the row and touches no file",
+          "[document_store][document_links]")
+{
+	env        e{"document-store-link"};
+	const auto link = e.db.insert_link({.heading_id  = e.heading,
+	                                    .title       = "Game manual",
+	                                    .description = "",
+	                                    .roles       = documents::role_bit(auth::role::student),
+	                                    .url         = "https://frc-manual.firstinspires.org/2027/manual.pdf"},
+	                                   4);
+	REQUIRE(link.has_value());
+	// Files a link never has: planted to show nothing on disk is touched.
+	const auto dir = e.root / std::string{documents::documents_dirname};
+	std::filesystem::create_directories(dir);
+	const auto as_link = dir / (std::to_string(*link) + ".link");
+	const auto as_pdf  = dir / (std::to_string(*link) + ".pdf");
+	std::ofstream{as_link} << "planted";
+	std::ofstream{as_pdf} << "%PDF";
+
+	CHECK(documents::remove_document(e.db, e.root, *link).has_value());
+	CHECK_FALSE(e.db.find(*link).has_value());
+	CHECK(std::filesystem::exists(as_link));
+	CHECK(std::filesystem::exists(as_pdf));
+}

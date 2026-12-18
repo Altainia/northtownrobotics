@@ -4,7 +4,9 @@
 #include <vector>
 
 #include "list_placement.hpp"
+#include "links.hpp"
 #include "auth/capability.hpp"
+#include "documents/link_address.hpp"
 #include "media/file_types.hpp"
 #include "text.hpp"
 
@@ -33,6 +35,16 @@ namespace documents
 	{
 		return std::string{media::type_label(d.kind)} + ", " +
 		       text::human_size(static_cast<std::uintmax_t>(d.size_bytes < 0 ? 0 : d.size_bytes));
+	}
+
+	std::string meta_line(const document_entry& d)
+	{
+		if(!d.is_link())
+		{
+			return type_and_size(d);
+		}
+		auto host = links::host_for_display(d.url);
+		return host.empty() ? std::string{"Link"} : std::string{host};
 	}
 
 	bool may_open(const auth::session_data& s, role_set roles)
@@ -87,6 +99,8 @@ namespace documents
 			return "The document could not be saved just now, so nothing was added. Try again in a moment.";
 		case document_error::list_changed:
 			return std::string{list_order::stale_list_sentence};
+		case document_error::bad_address:
+			return std::string{address_sentence(address_refusal::not_web)};
 		}
 		return {};
 	}

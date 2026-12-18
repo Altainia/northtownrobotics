@@ -18,6 +18,8 @@
 #include "documents/document.hpp"
 #include "documents/document_db.hpp"
 #include "held_write.hpp"
+#include "media/file_types.hpp"
+#include "documents/link_address.hpp"
 #include "temp_path.hpp"
 
 namespace
@@ -1016,13 +1018,13 @@ namespace
 	                                    "('idx_document_highlight_role_doc_role', 'idx_document_seen_user')";
 } // namespace
 
-TEST_CASE("document_db: a version 1 documents database is migrated to 2, backed up first",
+TEST_CASE("document_db: a version 1 documents database is migrated to 3, backed up first",
           "[documents][highlight]")
 {
-	// A fresh database from this build, at version 2 ...
+	// A fresh database from this build, at version 3 ...
 	const auto fresh = make_scratch("documents-migration-fresh");
 	std::thread{[&] { documents::document_db opened{fresh.db}; }}.join();
-	REQUIRE(raw_int(fresh.db, documents_version) == 2);
+	REQUIRE(raw_int(fresh.db, documents_version) == 3);
 	REQUIRE(raw_int(fresh.db, new_tables) == 2);
 	CHECK(raw_int(fresh.db, new_indexes) == 2);
 
@@ -1035,17 +1037,18 @@ TEST_CASE("document_db: a version 1 documents database is migrated to 2, backed 
 		const auto             h = *opened.add_heading("Trips");
 		doc                      = *opened.insert_document(fields(h, "Travel form", students), "t.pdf", "pdf", 42, 1);
 	}}.join();
-	raw_exec(old.db, {"drop table document_highlight_role", "drop table document_seen",
-	                  "alter table \"document\" drop column highlighted_at",
-	                  "alter table \"document\" drop column highlight_until",
-	                  "update schema_version set version = 1 where domain = 'documents'"});
+	raw_exec(old.db,
+	         {"drop table document_highlight_role", "drop table document_seen",
+	          "alter table \"document\" drop column highlighted_at",
+	          "alter table \"document\" drop column highlight_until", "alter table \"document\" drop column url",
+	          "update schema_version set version = 1 where domain = 'documents'"});
 	REQUIRE(raw_int(old.db, documents_version) == 1);
 	REQUIRE(raw_int(old.db, new_tables) == 0);
 	REQUIRE_FALSE(std::filesystem::exists(old.dir / "backups"));
 
 	{
 		documents::document_db migrated{old.db};
-		CHECK(raw_int(old.db, documents_version) == 2);
+		CHECK(raw_int(old.db, documents_version) == 3);
 		CHECK(raw_int(old.db, new_tables) == 2);
 		CHECK(raw_int(old.db, new_indexes) == 2);
 		// The same columns a fresh database has.
@@ -1054,6 +1057,8 @@ TEST_CASE("document_db: a version 1 documents database is migrated to 2, backed 
 			INFO(table);
 			CHECK(columns(old.db, table) == columns(fresh.db, table));
 		}
+		CHECK(std::ranges::contains(columns(fresh.db, "document"), std::string{"url text 1"}));
+		CHECK(std::ranges::contains(columns(old.db, "document"), std::string{"url text 1"}));
 		// The document kept, and the new columns and tables usable.
 		const auto kept = migrated.find(doc);
 		REQUIRE(kept.has_value());
@@ -1074,7 +1079,7 @@ TEST_CASE("document_db: a version 1 documents database is migrated to 2, backed 
 		backups.push_back(entry.path());
 	}
 	REQUIRE(backups.size() == 1);
-	CHECK(backups.front().filename().string().find("-before-documents-v1-to-v2.db") != std::string::npos);
+	CHECK(backups.front().filename().string().find("-before-documents-v1-to-v3.db") != std::string::npos);
 	CHECK(raw_int(backups.front().string(), documents_version) == 1);
 	CHECK(raw_int(backups.front().string(), "select count(*) from \"document\"") == 1);
 
@@ -1087,10 +1092,184 @@ TEST_CASE("document_db: version 2 finds the columns and tables already there and
 {
 	const auto file = make_scratch("documents-migration-present");
 	std::thread{[&] { documents::document_db opened{file.db}; }}.join();
-	raw_exec(file.db, {"update schema_version set version = 1 where domain = 'documents'"});
+	raw_exec(file.db, {"update schema_version set version = 2 where domain = 'documents'"});
 	{
 		documents::document_db opened{file.db};
-		CHECK(raw_int(file.db, documents_version) == 2);
+		CHECK(raw_int(file.db, documents_version) == 3);
 		CHECK(raw_int(file.db, new_tables) == 2);
 	}
+}
+
+TEST_CASE("document links: a version 2 documents database is migrated to 3, backed up first",
+          "[documents][document_links]")
+{
+	const auto fresh = make_scratch("documents-links-migration-fresh");
+	std::thread{[&] { documents::document_db opened{fresh.db}; }}.join();
+	REQUIRE(raw_int(fresh.db, documents_version) == 3);
+
+	const auto old = make_scratch("documents-links-migration-old");
+	long long  doc = 0;
+	std::thread{[&] {
+		documents::document_db opened{old.db};
+		const auto             h = *opened.add_heading("Trips");
+		doc                      = *opened.insert_document(fields(h, "Travel form", students), "t.pdf", "pdf", 42, 1);
+	}}.join();
+	raw_exec(old.db, {"alter table \"document\" drop column url",
+	                  "update schema_version set version = 2 where domain = 'documents'"});
+	REQUIRE(raw_int(old.db, documents_version) == 2);
+	REQUIRE_FALSE(std::filesystem::exists(old.dir / "backups"));
+
+	{
+		documents::document_db migrated{old.db};
+		CHECK(raw_int(old.db, documents_version) == 3);
+		CHECK(columns(old.db, "document") == columns(fresh.db, "document"));
+		const auto kept = migrated.find(doc);
+		REQUIRE(kept.has_value());
+		CHECK(kept->url.empty());
+		CHECK(kept->kind == "pdf");
+		CHECK_FALSE(kept->is_link());
+	}
+
+	std::vector<std::filesystem::path> backups;
+	for(const auto& entry: std::filesystem::directory_iterator{old.dir / "backups"})
+	{
+		backups.push_back(entry.path());
+	}
+	REQUIRE(backups.size() == 1);
+	CHECK(backups.front().filename().string().find("-before-documents-v2-to-v3.db") != std::string::npos);
+	CHECK(raw_int(backups.front().string(), documents_version) == 2);
+}
+
+namespace
+{
+	constexpr const char* manual_url = "https://frc-manual.firstinspires.org/2027/manual.pdf";
+
+	documents::document_fields link_fields(long long heading, const std::string& title, documents::role_set roles,
+	                                       const std::string& url)
+	{
+		return {.heading_id = heading, .title = title, .description = "", .roles = roles, .url = url};
+	}
+} // namespace
+
+TEST_CASE("document links: insert_link stores a link among the files, last under its heading",
+          "[documents][document_links]")
+{
+	documents::document_db db{db_path("documents-links-insert")};
+	const auto             h    = *db.add_heading("Rules");
+	const auto             file = *db.insert_document(fields(h, "Travel form", students), "t.pdf", "pdf", 42, 1);
+	const auto             link = db.insert_link({h, "Game manual", "The 2027 rules.", parents, manual_url}, 7);
+	REQUIRE(link.has_value());
+
+	const auto all = db.documents();
+	REQUIRE(all.size() == 2);
+	CHECK(all[0].id == file);
+	CHECK(all[1].id == *link);
+	const auto& l = all[1];
+	CHECK(l.kind == "link");
+	CHECK(l.kind == documents::link_kind);
+	CHECK(l.is_link());
+	CHECK_FALSE(all[0].is_link());
+	CHECK(l.size_bytes == 0);
+	CHECK(l.display_name.empty());
+	CHECK(l.url == manual_url);
+	CHECK(l.uploaded_by == 7);
+	CHECK(l.title == "Game manual");
+	CHECK(l.description == "The 2027 rules.");
+	CHECK(l.roles == parents);
+	CHECK(l.uploaded_at.isValid());
+	CHECK(all[0].url.empty());
+	CHECK(documents::meta_line(l) == "frc-manual.firstinspires.org");
+	CHECK(documents::meta_line(all[0]) == documents::type_and_size(all[0]));
+	CHECK_FALSE(media::is_served_kind(documents::link_kind));
+}
+
+TEST_CASE("document links: meta_line says Link when the address shows no host", "[documents][document_links]")
+{
+	documents::document_entry d;
+	d.kind = std::string{documents::link_kind};
+	d.url  = "";
+	CHECK(documents::meta_line(d) == "Link");
+}
+
+TEST_CASE("document links: bad_address says the not-a-web-address sentence", "[documents][document_links]")
+{
+	CHECK(documents::sentence_for(documents::document_error::bad_address) ==
+	      documents::address_sentence(documents::address_refusal::not_web));
+}
+
+TEST_CASE(
+  "document links: insert_link refuses a blank title, no roles, a missing heading and an address not in its "
+  "stored form",
+  "[documents][document_links]")
+{
+	documents::document_db db{db_path("documents-links-refuse")};
+	const auto             h = *db.add_heading("Rules");
+	REQUIRE(db.insert_document(fields(h, "Travel form", students), "t.pdf", "pdf", 42, 1).has_value());
+	using documents::document_error;
+	CHECK(db.insert_link(link_fields(h, "  ", parents, manual_url), 7).error() == document_error::empty_title);
+	CHECK(db.insert_link(link_fields(h, "Manual", 0, manual_url), 7).error() == document_error::no_roles);
+	CHECK(db.insert_link(link_fields(h + 99, "Manual", parents, manual_url), 7).error() ==
+	      document_error::heading_not_found);
+	for(const std::string bad: {"javascript:alert(1)", "firstinspires.org", ""})
+	{
+		INFO(bad);
+		CHECK(db.insert_link(link_fields(h, "Manual", parents, bad), 7).error() == document_error::bad_address);
+	}
+	CHECK(db.documents().size() == 1);
+}
+
+TEST_CASE("document links: update_document edits a link's address and never changes a kind",
+          "[documents][document_links]")
+{
+	documents::document_db db{db_path("documents-links-update")};
+	const auto             h    = *db.add_heading("Rules");
+	const auto             file = *db.insert_document(fields(h, "Travel form", students), "t.pdf", "pdf", 42, 1);
+	const auto             link = *db.insert_link(link_fields(h, "Manual", parents, manual_url), 7);
+
+	const std::string frc = "https://www.firstinspires.org/robotics/frc";
+	REQUIRE(db.update_document(link, link_fields(h, "Manual", parents, frc), 7, now()).has_value());
+	CHECK(db.find(link)->url == frc);
+	CHECK(db.find(link)->kind == "link");
+
+	CHECK(db.update_document(link, link_fields(h, "Renamed", parents, "file:///x"), 7, now()).error() ==
+	      documents::document_error::bad_address);
+	CHECK(db.find(link)->url == frc);
+	CHECK(db.find(link)->title == "Manual");
+
+	REQUIRE(db.update_document(file, link_fields(h, "Travel form", students, "https://example.org"), 7, now())
+	          .has_value());
+	CHECK(db.find(file)->kind == "pdf");
+	CHECK(db.find(file)->url.empty());
+	CHECK_FALSE(db.find(file)->is_link());
+	CHECK(db.find(link)->kind == "link");
+	CHECK(db.find(link)->is_link());
+}
+
+TEST_CASE("document links: a link moves, crosses headings and highlights like a file",
+          "[documents][document_links]")
+{
+	documents::document_db db{db_path("documents-links-move")};
+	const auto             h1   = *db.add_heading("Rules");
+	const auto             h2   = *db.add_heading("Other");
+	const auto             file = *db.insert_document(fields(h1, "Travel form", students), "t.pdf", "pdf", 42, 1);
+	const auto             link = *db.insert_link(link_fields(h1, "Manual", students | parents, manual_url), 7);
+
+	REQUIRE(db.move_document(link, documents::move::up).has_value());
+	auto all = db.documents();
+	REQUIRE(all.size() == 2);
+	CHECK(all[0].id == link);
+	CHECK(all[1].id == file);
+
+	REQUIRE(db.move_document(link, h2, 0,
+	                         documents::list_stamps{.source = documents::list_stamp({link, file}),
+	                                                .target = documents::list_stamp({})})
+	          .has_value());
+	CHECK(db.find(link)->heading_id == h2);
+	CHECK(db.find(link)->url == manual_url);
+
+	REQUIRE(db.set_highlight(link, std::nullopt, 7, now()).has_value());
+	const auto rows = rows_of(db, link);
+	REQUIRE(rows.size() == 2);
+	CHECK(rows[0].role == auth::role::student);
+	CHECK(rows[1].role == auth::role::parent);
 }
