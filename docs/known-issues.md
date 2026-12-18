@@ -3902,6 +3902,30 @@ with the terminal's builders. What it deliberately does, and does not do:
   `add()`ing a mapped object. **A future hook author should do the same**, or flush their own rows
   before doing anything that can throw, so the rescue flush has nothing to do.
 
+### Attendance schedules and lettering
+
+- **Credit is read per view, never stored.** The schedules list and a schedule's page read each
+  assigned student's entries once per schedule (`entries_for`) and work out every meeting's credit
+  from them, as the record works out visits. That is fine at dozens of students and about a hundred
+  meetings a schedule; it is the first thing to measure if either page grows slow.
+- **A forgotten sign-out counts 0 until a coach corrects it**, by design: the time after an
+  arrival with no departure is never guessed at, so the meeting shows "Needs a sign-out" and its
+  card row offers **Correct…**. A student who forgets often reads lower than they are until then.
+- **Meeting times are wall times in the team's zone**, so a meeting across a daylight-saving change
+  is its real length (an hour shorter or longer), and a student there throughout still has 100%. A
+  single meeting inside the spring-forward gap is refused; a pattern skips such dates and counts
+  them.
+- **No time zone, no schedules.** With `NORTHTOWN_TIMEZONE` unset the schedules screens and the
+  record's cards show the same notice as every attendance screen, never figures in UTC, so a card
+  never disagrees with the record it sits on (confirmed with the coaches, 2026-12-18).
+- **The schedules screens do not update in place on a tick.** They are redrawn by a press or a
+  navigation, so two coaches editing one schedule see each other's changes only then; every press
+  re-reads the schedule under the write lock first (a meeting or student removed since is refused,
+  and a pattern's count is planned again).
+- **The chart's hidden labels need a screen-reader check before release** (NVDA and VoiceOver):
+  the bars, the threshold and the running line are drawn on the server with each bar's words
+  visually hidden, and only DOM order and axe are checked by the suite.
+
 ## The layout overhaul
 
 Spec `docs/superpowers/specs/2026-11-27-layout-overhaul-design.md`. What it changed is in

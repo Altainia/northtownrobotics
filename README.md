@@ -986,6 +986,22 @@ view. It needs `NORTHTOWN_TIMEZONE` (see [The team's time zone](#the-teams-time-
   sent is ever edited or deleted, and every correction is in the record's log of who, when and
   why. Deleting an account deletes all of that person's attendance with it.
 
+- **Schedules and lettering** (`/attendance/schedules`, the **Schedules** tab beside Team by day,
+  for coaches and admins) set the meetings a student is measured against for their letter. A
+  schedule has a name, a threshold (80% unless changed) and its meetings, added one at a time or by
+  a pattern (weekdays, a time and a date range, counted before anything is added, skipping a date
+  that would overlap a meeting already there); students are assigned with the date they are
+  measured from. A student's credit for a meeting is the time their visits overlap it, so a late
+  arrival or early departure counts for part of it, and a forgotten sign-out counts 0 until a coach
+  corrects it. Each schedule's page lists its students by risk ("Can't reach", "Close", "On track",
+  "Met") with what each has so far, the best they can still reach and what they need of the
+  meetings left. A coach sees each schedule's card, with a chart and the recent meetings (each with
+  **Correct…**), on the student's record; the student finds the same figures, with no standing,
+  only by opening **Lettering requirements** at the foot of their own record, closed on every visit.
+  Nothing is mailed or put in the bell. **The release that adds schedules is the attendance
+  domain's first migration**: its first start backs up `data/northtown.db` and stamps `attendance`
+  at version 2, so rolling back means restoring that backup (see Deploying).
+
 `docs/known-issues.md` (under Attendance) has the behaviours worth knowing in advance.
 
 ## Test
@@ -1268,3 +1284,4 @@ pages with no meta description, and an empty `content/events.json`.
   docs/superpowers/specs/2026-11-25-attendance-design.md) — sub-project 13, attendance
 - [`specs/2026-11-27-layout-overhaul-design.md`](docs/superpowers/specs/2026-11-27-layout-overhaul-design.md) — the layout overhaul, one approved mockup per screen
 - [`specs/2026-11-28-change-password-design.md`](docs/superpowers/specs/2026-11-28-change-password-design.md) — changing your own password, and ending every other sign-in
+- [`specs/2026-12-17-attendance-lettering-design.md`](docs/superpowers/specs/2026-12-17-attendance-lettering-design.md) — attendance schedules and lettering, and why credit is overlap and a forgotten sign-out counts 0
