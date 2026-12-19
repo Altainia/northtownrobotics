@@ -65,7 +65,8 @@
 //   or Enter on what find accepts lifts it, Up and Down move the bar one place
 //   (across the end of a list into the next, through an empty one too), Enter
 //   or Space drops, Escape cancels and Tab puts it back, each said in a polite
-//   live region (body > #drag-status, made by this script):
+//   live region (body > #drag-status, made by this script; inside the popup
+//   for an inDialog kind lifted there):
 //   label(origin),         the item's name, for those sentences;
 //   listLabel(list),       a list's name, for those sentences.
 //
@@ -224,9 +225,6 @@
     return place;
   }
 
-  // The insertion slot (as slotAt counts, the lifted item in its list) where
-  // the bar for keyboard place `index` stands: in the lifted item's own list,
-  // past it for a place after it.
   // Whether `kind` may lift from a press whose innermost open <dialog> is
   // `dialog` (null for none): outside a popup always, inside one only a kind
   // marked inDialog.
@@ -234,6 +232,9 @@
     return !dialog || kind.inDialog === true;
   }
 
+  // The insertion slot (as slotAt counts, the lifted item in its list) where
+  // the bar for keyboard place `index` stands: in the lifted item's own list,
+  // past it for a place after it.
   function slotOfPlace(own, from, index) {
     return own && index > from ? index + 1 : index;
   }
@@ -434,6 +435,21 @@
       keyboard: keyboard,
       place: { list: fromList, index: from },
     };
+    if (drag.host && drag.host.addEventListener) {
+      // The popup closing mid-drag (nothing closes the quick look on its own
+      // today, but a drop measured against a hidden list would send a move
+      // nobody saw): put back, nothing sent.
+      drag.hostClosed = function () {
+        if (!drag || drag.hostClosed !== closed) return;
+        var host = drag.host;
+        cancel();
+        // The live region back in the page, where a closed popup's is not read.
+        var region = document.getElementById('drag-status');
+        if (region && host.contains(region)) document.body.appendChild(region);
+      };
+      var closed = drag.hostClosed;
+      drag.host.addEventListener('close', closed);
+    }
     origin.classList.add('is-drag-origin');
     document.documentElement.classList.add(kind.name + '-drag-active');
     var selection = window.getSelection && window.getSelection();
@@ -530,6 +546,7 @@
   // Where the drop now would land, {list (an element), index}, or null.
   function placeNow() {
     if (!drag) return null;
+    if (drag.host && !drag.host.open) return null;
     var place;
     if (drag.keyboard) {
       place = drag.place;
@@ -558,6 +575,7 @@
     scrollFrame = 0;
     if (current.copy && current.copy.parentNode) current.copy.parentNode.removeChild(current.copy);
     if (current.bar.parentNode) current.bar.parentNode.removeChild(current.bar);
+    if (current.hostClosed) current.host.removeEventListener('close', current.hostClosed);
     document.documentElement.classList.remove(current.kind.name + '-drag-active');
     if (current.keyboard) {
       // Nothing to wait for.
@@ -589,9 +607,9 @@
 
   var statusTimer = 0;
 
-  // Says `words` in the polite live region body > #drag-status (inside
-  // `host`, the popup holding the drag, when there is one: the page under a
-  // modal popup is inert, and not read), made empty the first time and filled
+  // Says `words` in the polite live region #drag-status, in document.body or
+  // inside `host`, the popup holding the drag, when there is one (the page
+  // under a modal popup is inert, and not read), made empty the first time and filled
   // on a later tick (a region that arrives holding its words is often not
   // read).
   function say(words, host) {

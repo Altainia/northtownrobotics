@@ -297,7 +297,6 @@ namespace tasks
 		                                                     .formats         = m_formats,
 		                                                     .zone            = m_zone,
 		                                                     .heading_level   = in_popup ? 3 : 2,
-		                                                     .in_popup        = in_popup,
 		                                                     .confirm         = m_confirm,
 		                                                     .history_changed = [this] { refresh_activity(); }});
 		m_checklists->settled().connect(this, [this] { m_settled.emit(); });

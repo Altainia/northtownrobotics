@@ -1,0 +1,20 @@
+// Move up over Move down: two small icon buttons (ui::add_icon_button)
+// stacked at the right of a row, still 24px tall, the smallest target. One
+// look for a team document's row and heading on /admin/documents
+// (_documents.scss) and a checklist item (_checklists.scss). Sizes only: the
+// buttons keep their icon-button colours (_buttons.scss).
+@mixin stack {
+  display: inline-flex;
+  flex-direction: column;
+  margin-inline-start: auto;
+
+  > button {
+    min-width: 32px;
+    min-height: 24px;
+  }
+
+  > button svg {
+    width: 1rem;
+    height: 1rem;
+  }
+}

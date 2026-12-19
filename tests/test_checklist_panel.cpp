@@ -1323,8 +1323,7 @@ TEST_CASE("a drop in the quick look moves the item as on the page", "[checklist_
 	const auto                  a = fx.items[0], b = fx.items[1], c = fx.items[2];
 	auto* const                 popup = app.root()->addNew<tasks::checklist_panel>(
     fx.db, fx.task, tasks::permissions_for(coach_caps(), fx.db.settings()),
-    tasks::checklist_panel_deps{
-	                    .users = fx.users, .check = fixed_actor(coach_caps()), .viewer_id = 1, .in_popup = true});
+    tasks::checklist_panel_deps{.users = fx.users, .check = fixed_actor(coach_caps()), .viewer_id = 1});
 
 	popup->drop_for_test(std::to_string(fx.checklist), std::to_string(a), 2, stamp_of({a, b, c}));
 	CHECK(fx.texts() == std::vector<std::string>{"b", "c", "a"});
@@ -1437,14 +1436,13 @@ TEST_CASE("a grip on the page and in the quick look, never with one item", "[che
 
 	auto* const popup = app.root()->addNew<tasks::checklist_panel>(
 	  fx.db, fx.task, tasks::permissions_for(coach_caps(), fx.db.settings()),
-	  tasks::checklist_panel_deps{
-	    .users = fx.users, .check = fixed_actor(coach_caps()), .viewer_id = 1, .in_popup = true});
+	  tasks::checklist_panel_deps{.users = fx.users, .check = fixed_actor(coach_caps()), .viewer_id = 1});
 	// The quick look draws the grip, its help and the drop bridge as the page
 	// does: checklist.js lifts inside the open <dialog> (inDialog).
 	CHECK(find_by_id<Wt::WPushButton>(*popup, id_of("checklist-item-", fx.items[0], "-grip")) != nullptr);
 	CHECK(contains(render(*popup), "data-checklist-grip"));
 	CHECK(contains(render(*popup), "checklist-grip-help"));
-	CHECK(find_by_id<Wt::WWidget>(*popup, "checklist-drop-bridge") != nullptr);
+	CHECK(popup->drop_bridge_for_test() != nullptr);
 	CHECK(find_by_id<Wt::WPushButton>(*popup, id_of("checklist-item-", only[0], "-grip")) == nullptr);
 	app.root()->removeWidget(popup);
 
@@ -1455,7 +1453,30 @@ TEST_CASE("a grip on the page and in the quick look, never with one item", "[che
 	CHECK_FALSE(contains(render(*reader), "data-checklist-grip"));
 	// Its bridge is there all the same, so grips drawn if it becomes editable
 	// in place have somewhere to report; every drop is re-checked.
-	CHECK(find_by_id<Wt::WWidget>(*reader, "checklist-drop-bridge") != nullptr);
+	CHECK(reader->drop_bridge_for_test() != nullptr);
+}
+
+TEST_CASE("a second panel's drop bridge takes its drops while the first is alive", "[checklist_panel]")
+{
+	// The quick look's Reload builds a new editor while the old one is retired,
+	// still alive. The application keeps the first signal exposed under a name,
+	// so two bridges under one id would leave every drop with the old one.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-two-bridges", {"a", "b"}};
+	auto* const                retired    = fx.panel(app, coach_caps());
+	auto* const                fresh      = fx.panel(app, coach_caps());
+	auto* const                old_bridge = retired->drop_bridge_for_test();
+	auto* const                new_bridge = fresh->drop_bridge_for_test();
+	REQUIRE(old_bridge != nullptr);
+	REQUIRE(new_bridge != nullptr);
+	// A JSignal is exposed under "<its owner's id>.<its name>" (encodeCmd),
+	// and WApplication::addExposedSignal never replaces a name already taken
+	// (decodeExposedSignal, which would show it, is private): distinct names
+	// are what let the fresh bridge's drops reach it.
+	CHECK(old_bridge->id() != new_bridge->id());
+	CHECK(old_bridge->dropped().encodeCmd() != new_bridge->dropped().encodeCmd());
+	CHECK(new_bridge->dropped().encodeCmd().ends_with(".checklistDrop"));
 }
 
 // ---- Live updates (plan Task 8) ----

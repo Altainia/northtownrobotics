@@ -1,4 +1,5 @@
 @use 'variables' as v;
+@use 'move_stack';
 
 // /documents (src/documents/documents_view.cpp): the members' documents, a
 // list per heading. Roles only, on the page's own background; the muted line
@@ -243,25 +244,8 @@
   white-space: nowrap;
 }
 
-// A checklist item's Move up over Move down (checklist_panel.cpp) is this
-// same stack.
-.documents-move-stack,
-.checklist-move-stack {
-  display: inline-flex;
-  flex-direction: column;
-  margin-inline-start: auto;
-}
-
-.documents-move-stack > button,
-.checklist-move-stack > button {
-  min-width: 32px;
-  min-height: 24px;
-}
-
-.documents-move-stack > button svg,
-.checklist-move-stack > button svg {
-  width: 1rem;
-  height: 1rem;
+.documents-move-stack {
+  @include move_stack.stack;
 }
 
 .documents-role-list {

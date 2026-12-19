@@ -36,14 +36,16 @@ namespace tasks
 		display::date_format          formats{};
 		const std::chrono::time_zone* zone{nullptr};
 		int                           heading_level{2}; // the "Checklists" section's; each checklist one below
-		bool                          in_popup{false};  // the quick look (drawn as on the page)
 		ui::confirm_popup*            confirm{nullptr}; // the screen's (Task 4)
 		std::function<void()>         history_changed;  // a checklist added, renamed or deleted (Task 4)
 	};
 
 	// Where an item's drag reaches the server (resources/js/checklist.js, a
 	// drag_gesture.js configuration): built once in the panel's constructor,
-	// outside the list it redraws, on the task page only. The browser calls
+	// outside the list it redraws, on the task page and in the quick look
+	// (checklist.js lifts inside the open <dialog>), with no fixed id: its
+	// signal is exposed under its id, and a retired quick look's editor keeps
+	// its bridge alive beside the new one's. The browser calls
 	// window.ntrChecklistDrop(checklistId, itemId, index, build), which this
 	// defines in its constructor (a session already running scripts) and again
 	// in enableAjax() (a page load's upgrade), never through a JSlot;
@@ -165,7 +167,8 @@ namespace tasks
 		std::string    summary_text() const;
 		std::string    new_item_text_for_test(long long checklist_id) const;
 		// The id the last press focused in place (ui::focus_in_place), or empty.
-		const std::string& focus_target_for_test() const { return m_focus_target; }
+		const std::string&     focus_target_for_test() const { return m_focus_target; }
+		checklist_drop_bridge* drop_bridge_for_test() const { return m_drop_bridge; }
 
 	private:
 		// One item's row as drawn.
@@ -270,6 +273,7 @@ namespace tasks
 		// The checklist whose "⋯" menu is open; one at a time.
 		std::optional<long long> m_menu_open;
 		ui::outside_press        m_menu_outside{this, "checklistMenuOutside", "ntChecklistMoreOutside"};
+		checklist_drop_bridge*   m_drop_bridge{nullptr};
 		std::optional<open_edit> m_edit;
 		Wt::Signal<>             m_settled;
 		std::string              m_focus_target;

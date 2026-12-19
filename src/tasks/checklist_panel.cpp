@@ -118,7 +118,8 @@ namespace tasks
 		  },
 		  [](Wt::WContainerWidget*) {});
 		// Outside m_list, which every redraw replaces: built once.
-		addNew<checklist_drop_bridge>()->dropped().connect(
+		m_drop_bridge = addNew<checklist_drop_bridge>();
+		m_drop_bridge->dropped().connect(
 		  this, [this](const std::string& checklist, const std::string& item, int index, const std::string& build) {
 			  drop_item(checklist, item, index, build);
 		  });
@@ -2844,7 +2845,13 @@ namespace tasks
 	}
 	checklist_drop_bridge::checklist_drop_bridge()
 	{
-		setId("checklist-drop-bridge");
+		// No fixed id: its JSignal is exposed under "<id>.checklistDrop", and
+		// the application keeps the first signal exposed under a name. A quick
+		// look's Reload builds a new editor while the old one is retired, still
+		// alive: with one id for both, the old bridge's signal would keep the
+		// name and every drop would go to it. checklist.js finds the bridge
+		// only through window.ntrChecklistDrop, never by id.
+		setStyleClass("checklist-drop-bridge");
 		if(Wt::WApplication::instance()->environment().ajax())
 		{
 			define_drop_function();

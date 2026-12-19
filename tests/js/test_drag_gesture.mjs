@@ -534,7 +534,15 @@ check(g.mayLiftIn({ inDialog: true }, element()), true, 'an inDialog kind lifts 
 {
   // An open <dialog> holding the list: what the dialog holds is drawn there.
   const inside = [];
+  const dialogListeners = {};
   const dialog = element({
+    open: true,
+    addEventListener(type, fn) {
+      (dialogListeners[type] = dialogListeners[type] || []).push(fn);
+    },
+    removeEventListener(type, fn) {
+      dialogListeners[type] = (dialogListeners[type] || []).filter((f) => f !== fn);
+    },
     scrollTop: 0,
     getBoundingClientRect: () => ({ left: 0, top: 0, right: 600, bottom: 400, width: 600, height: 400 }),
     appendChild(node) {
@@ -613,6 +621,20 @@ check(g.mayLiftIn({ inDialog: true }, element()), true, 'an inDialog kind lifts 
   fireDoc('pointerup', pointer(1, 300, 40));
   click();
   check(boxedDropped, [[0, 2]], 'a drop in a popup is reported');
+  check((dialogListeners.close || []).length, 0, 'a drag over leaves no close listener on the dialog');
+
+  // The popup closing mid-drag: put back, nothing sent, nothing left in it.
+  pressAndLift(boxedList);
+  check((dialogListeners.close || []).length, 1, 'a popup drag listens for its dialog closing');
+  dialog.open = false;
+  (dialogListeners.close || []).slice().forEach((fn) => fn({}));
+  check(boxedList.items[0].classList.contains('is-drag-origin'), false, 'a closed popup puts the drag back');
+  check(inside.length, 0, 'and takes its copy and bar away');
+  check((dialogListeners.close || []).length, 0, 'and its listener');
+  fireDoc('pointerup', pointer(1, 300, 40));
+  click();
+  check(boxedDropped.length, 1, 'and sends nothing');
+  dialog.open = true;
 
   // The keyboard's live region is said inside the dialog too.
   fireDoc('keydown', { key: ' ', target: boxedList.items[1] });

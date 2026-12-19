@@ -11,7 +11,7 @@ import {
 import { claimAccount } from '../claim-flow';
 import { createAccount } from '../accounts';
 import { openNewTaskPopup } from '../task-board';
-import { clickSettled, gotoSettled, markUnscripted, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { clickSettled, gotoSettled, holdLiveTicks, markUnscripted, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { expectToast } from '../toasts';
 
 // A task's checklists (spec 2026-12-17-checklists-copy-search-design.md, Part
@@ -510,6 +510,7 @@ test.describe('checklists', () => {
     const gamma = await idOf('Gamma');
     const grip = (iid: string) => page.locator(`#checklist-item-${iid}-grip`);
     await expect(grip(alpha)).toBeVisible();
+    await holdLiveTicks(page);
 
     // The mouse: Alpha pressed on its grip and let go over the lower part of
     // Beta's row, where a drop lands after it.
@@ -574,6 +575,9 @@ test.describe('checklists', () => {
       dialog
         .locator(`#checklist-${cid}-items > li .checklist-item-text`)
         .evaluateAll((els) => els.map((e) => e.textContent ?? ''));
+    // No tick redraws the shared board (or holds the press back, ready()'s
+    // in-flight wait) while this test drags.
+    await holdLiveTicks(page);
     const grip = dialog.locator(`#checklist-item-${alpha}-grip`);
     await expect(grip).toBeVisible();
     await expect(grip).toHaveAttribute('aria-describedby', 'checklist-grip-help');

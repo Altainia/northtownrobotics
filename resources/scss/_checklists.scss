@@ -1,4 +1,5 @@
 @use 'variables' as v;
+@use 'move_stack';
 
 // A task's checklists (src/tasks/checklist_panel.cpp), under the description on
 // the task page and in the quick look. Roles only: the count and who ticked an
@@ -224,9 +225,13 @@ html.checklist-drag-active * {
   gap: v.$space-xs;
 }
 
-// Move up over Move down (.checklist-move-stack, drawn as a team document's
-// are: _documents.scss). The place of one the row does not have (first,
-// last) is a gap of a stacked button's size, so every row's stack lines up.
+// Move up over Move down, drawn as a team document's are (_move_stack.scss).
+// The place of one the row does not have (first, last) is a gap of a stacked
+// button's size, so every row's stack lines up.
+.checklist-move-stack {
+  @include move_stack.stack;
+}
+
 .checklist-move-gap {
   width: 32px;
   height: 24px;
