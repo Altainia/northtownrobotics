@@ -603,8 +603,8 @@ TEST_CASE("the attendance domain opens fresh, and a reopen is a no-op")
 	CHECK(again.number_of(sam) == "001234");
 	CHECK(again.roster_after(0).changes.size() == 1);
 	// The indexes are there (six unique, and one for the bell's and the
-	// record's lookups; then the schedules' two unique and two lookups, then extra credit's one), and
-	// creating them again was harmless.
+	// record's lookups; then the schedules' two unique and two lookups, then
+	// extra credit's one), and creating them again was harmless.
 	CHECK(count_rows(file.path(), "select count(*) from sqlite_master where type = 'index' and name like "
 	                              "'idx_attendance_%'") == 12);
 	CHECK(count_rows(file.path(), "select count(*) from sqlite_master where type = 'index' and "
