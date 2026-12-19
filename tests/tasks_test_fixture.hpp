@@ -1,32 +1,32 @@
 #pragma once
 
-#include <unistd.h>
-
 #include <filesystem>
 #include <string>
 
 #include "tasks/task_db.hpp"
+#include "temp_path.hpp"
 
 namespace
 {
-	// A real, file-backed database unique to this process. Concurrency tests
-	// need two SEPARATE connections racing the same file; :memory: is private
-	// to one connection and cannot reproduce that, exactly as
-	// tests/test_revision_db.cpp records.
+	// A real, file-backed database of its own: "<stem>-<pid>-<serial>.sqlite3"
+	// from test_support::unique_temp_path, so no other test case, and no other
+	// call in this process, shares it. Concurrency tests need two SEPARATE
+	// connections racing the same file; :memory: is private to one connection
+	// and cannot reproduce that, exactly as tests/test_revision_db.cpp
+	// records.
 	std::filesystem::path unique_temp_db_path(const std::string& stem)
 	{
-		return std::filesystem::temp_directory_path() / (stem + "-" + std::to_string(::getpid()) + ".sqlite3");
+		auto path = test_support::unique_temp_path(stem);
+		path += ".sqlite3";
+		return path;
 	}
 
-	// Removes the file on construction and destruction, so a crashed run
-	// cannot leak state into the next one.
+	// Removes the file on destruction; whatever is left (a crash, a journal)
+	// goes when the process exits, with the rest of unique_temp_path's names.
 	class temp_db
 	{
 	public:
-		explicit temp_db(const std::string& stem): m_path{unique_temp_db_path(stem)}
-		{
-			std::filesystem::remove(m_path);
-		}
+		explicit temp_db(const std::string& stem): m_path{unique_temp_db_path(stem)} {}
 		~temp_db() { std::filesystem::remove(m_path); }
 
 		temp_db(const temp_db&)            = delete;
