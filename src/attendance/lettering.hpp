@@ -129,6 +129,22 @@ namespace attendance
 	                                            const std::vector<entry_view>& entries, sys_seconds now,
 	                                            const time_zone* zone);
 
+	// The first and last local date a schedule's reads must cover.
+	struct day_span
+	{
+		year_month_day first{};
+		year_month_day last{};
+		friend bool    operator==(const day_span&, const day_span&) = default;
+	};
+
+	// `so_far` grown to hold every meeting's and every window's day, so an
+	// entries read reaches a window before the first meeting or after the
+	// last; nullopt when there is none of either and nothing so far. The
+	// lists need not be sorted.
+	std::optional<day_span> days_spanned(const std::vector<meeting>&      meetings,
+	                                     const std::vector<extra_credit>& windows,
+	                                     std::optional<day_span>          so_far = std::nullopt);
+
 	struct figures
 	{
 		std::chrono::seconds scheduled_so_far{0};

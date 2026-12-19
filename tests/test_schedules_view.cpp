@@ -631,12 +631,12 @@ TEST_CASE("extra credit after the last meeting reaches the figures", "[schedules
 
 	SECTION("the cards")
 	{
-		const auto amy_cards = attendance::cards_for(f.schedules, f.r.store, amy, attendance::card_viewer::coach,
-		                                             f.r.now, chicago(), {});
+		const auto amy_cards =
+		  attendance::cards_for(f.schedules, f.r.store, amy, attendance::card_viewer::coach, f.r.now, chicago(), {});
 		REQUIRE(amy_cards.size() == 1);
 		CHECK(attendance::figures_of(amy_cards.front().results, amy_cards.front().extras).extra_credited == 80min);
-		const auto bo_cards = attendance::cards_for(f.schedules, f.r.store, bo, attendance::card_viewer::coach,
-		                                            f.r.now, chicago(), {});
+		const auto bo_cards =
+		  attendance::cards_for(f.schedules, f.r.store, bo, attendance::card_viewer::coach, f.r.now, chicago(), {});
 		REQUIRE(bo_cards.size() == 1);
 		CHECK(attendance::figures_of(bo_cards.front().results, bo_cards.front().extras).extra_credited == 0s);
 	}
@@ -649,13 +649,14 @@ TEST_CASE("extra credit before a schedule's first meeting reaches the figures", 
 	schedules_fixture          f;
 	const auto                 amy = student(f.r, "amy", "Amy");
 	const auto                 id  = *f.schedules.create("Build season", "80");
-	REQUIRE(f.schedules.add_meeting(id, attendance::meeting{.day = 2026y / November / 20, .start = 15h, .end = 18h}));
+	REQUIRE(
+	  f.schedules.add_meeting(id, attendance::meeting{.day = 2026y / November / 20, .start = 15h, .end = 18h}));
 	const auto early = 2026y / November / 14;
 	REQUIRE(f.schedules.add_extra_credit(id, attendance::extra_credit{.day = early, .start = 10h, .end = 12h}));
 	attend(f.r, amy, early, 10h, 11h + 20min);
 	REQUIRE(f.schedules.assign(id, {amy}, 2026y / November / 1) == 1);
-	const auto rows =
-	  attendance::risk_rows_for(f.schedules, f.r.store, f.r.fixture.users, *f.schedules.find(id), f.r.now, chicago());
+	const auto rows = attendance::risk_rows_for(f.schedules, f.r.store, f.r.fixture.users, *f.schedules.find(id),
+	                                            f.r.now, chicago());
 	REQUIRE(rows.size() == 1);
 	CHECK(rows.front().f.extra_credited == 80min);
 	const auto cards =
@@ -675,8 +676,8 @@ TEST_CASE("a schedule of extra credit alone stays No meetings", "[schedules_view
 	REQUIRE(f.schedules.add_extra_credit(id, attendance::extra_credit{.day = early, .start = 10h, .end = 12h}));
 	attend(f.r, amy, early, 10h, 11h + 20min);
 	REQUIRE(f.schedules.assign(id, {amy}, 2026y / November / 1) == 1);
-	const auto rows =
-	  attendance::risk_rows_for(f.schedules, f.r.store, f.r.fixture.users, *f.schedules.find(id), f.r.now, chicago());
+	const auto rows = attendance::risk_rows_for(f.schedules, f.r.store, f.r.fixture.users, *f.schedules.find(id),
+	                                            f.r.now, chicago());
 	REQUIRE(rows.size() == 1);
 	CHECK(rows.front().f.extra_credited == 80min);
 	CHECK(rows.front().s == attendance::standing::no_meetings);

@@ -187,7 +187,7 @@ namespace attendance
 			const meeting_result* meeting{nullptr};
 			const extra_result*   extra{nullptr};
 
-			year_month_day day() const { return meeting != nullptr ? meeting->m.day : extra->w.day; }
+			year_month_day       day() const { return meeting != nullptr ? meeting->m.day : extra->w.day; }
 			std::chrono::minutes start() const { return meeting != nullptr ? meeting->m.start : extra->w.start; }
 		};
 
@@ -348,9 +348,9 @@ namespace attendance
 						auto* const cell = ui::add_data_cell(tr, "lettering-actions");
 						if(r->phase != meeting_phase::to_come)
 						{
-							(*correct)(cell, correct_row{.day  = r->m.day,
-							                             .id   = prefix + "-correct-" + std::to_string(r->m.id),
-							                             .when = when});
+							(*correct)(
+							  cell,
+							  correct_row{.day = r->m.day, .id = prefix + "-correct-" + std::to_string(r->m.id), .when = when});
 						}
 					}
 					continue;
@@ -363,9 +363,9 @@ namespace attendance
 				if(correct != nullptr)
 				{
 					auto* const cell = ui::add_data_cell(tr, "lettering-actions");
-					(*correct)(cell, correct_row{.day  = x.w.day,
-					                             .id   = prefix + "-correct-extra-" + std::to_string(x.w.id),
-					                             .when = when});
+					(*correct)(
+					  cell,
+					  correct_row{.day = x.w.day, .id = prefix + "-correct-extra-" + std::to_string(x.w.id), .when = when});
 				}
 			}
 		}
@@ -478,8 +478,7 @@ namespace attendance
 		// Recent meetings: the five latest rows that have started (listed
 		// windows among them), newest first.
 		ui::add_heading(card, sub, "Recent meetings")->setId(prefix + "-recent-heading");
-		auto recent =
-		  merged_rows(in, [](const meeting_result& r) { return r.phase != meeting_phase::to_come; });
+		auto recent = merged_rows(in, [](const meeting_result& r) { return r.phase != meeting_phase::to_come; });
 		std::ranges::reverse(recent);
 		if(recent.size() > 5)
 		{
@@ -503,23 +502,6 @@ namespace attendance
 		return card;
 	}
 
-	namespace
-	{
-		// [first, last] grown to hold [from, to].
-		void widen(std::optional<year_month_day>& first, std::optional<year_month_day>& last, year_month_day from,
-		           year_month_day to)
-		{
-			if(!first.has_value() || std::chrono::sys_days{from} < std::chrono::sys_days{*first})
-			{
-				first = from;
-			}
-			if(!last.has_value() || std::chrono::sys_days{to} > std::chrono::sys_days{*last})
-			{
-				last = to;
-			}
-		}
-	} // namespace
-
 	std::vector<card_input> cards_for(schedule_db& schedules, attendance_db& store, long long user_id,
 	                                  card_viewer viewer, sys_seconds now, const time_zone* zone,
 	                                  const display::date_format& formats)
@@ -527,40 +509,31 @@ namespace attendance
 		const auto                             assigned = schedules.assignments_for(user_id);
 		std::vector<std::vector<meeting>>      meetings;
 		std::vector<std::vector<extra_credit>> windows;
-		std::optional<year_month_day>          first;
-		std::optional<year_month_day>          last;
+		std::optional<day_span>                span;
 		for(const auto& [schedule, a]: assigned)
 		{
 			meetings.push_back(schedules.meetings_of(schedule.id));
 			windows.push_back(schedules.extra_credit_of(schedule.id));
-			// Both are by day.
-			if(const auto& m = meetings.back(); !m.empty())
-			{
-				widen(first, last, m.front().day, m.back().day);
-			}
-			if(const auto& w = windows.back(); !w.empty())
-			{
-				widen(first, last, w.front().day, w.back().day);
-			}
+			span = days_spanned(meetings.back(), windows.back(), span);
 		}
 		// One read over every meeting's and window's day, each day whole, so
 		// derive_day sees it as the record does.
-		const auto entries   = first.has_value() ? store.entries_for(user_id, day_bounds(*first, zone).first,
-		                                                             day_bounds(*last, zone).second)
-		                                         : std::vector<entry_view>{};
+		const auto entries   = span.has_value() ? store.entries_for(user_id, day_bounds(span->first, zone).first,
+		                                                            day_bounds(span->last, zone).second)
+		                                        : std::vector<entry_view>{};
 		const auto this_year = local_day(now, zone).year();
 
 		std::vector<card_input> out;
 		for(std::size_t i = 0; i < assigned.size(); ++i)
 		{
 			const auto& [schedule, a] = assigned[i];
-			out.push_back(card_input{.schedule    = schedule,
-			                         .assigned    = a,
-			                         .results     = results_for(meetings[i], a.from, entries, now, zone),
-			                         .extras = extra_results_for(windows[i], meetings[i], a.from, entries, now, zone),
-			                         .viewer = viewer,
-			                         .formats     = formats,
-			                         .this_year   = this_year,
+			out.push_back(card_input{.schedule  = schedule,
+			                         .assigned  = a,
+			                         .results   = results_for(meetings[i], a.from, entries, now, zone),
+			                         .extras    = extra_results_for(windows[i], meetings[i], a.from, entries, now, zone),
+			                         .viewer    = viewer,
+			                         .formats   = formats,
+			                         .this_year = this_year,
 			                         .add_correct = {}});
 		}
 		return out;

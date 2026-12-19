@@ -123,10 +123,9 @@ namespace attendance
 	Wt::WContainerWidget* add_lettering_card(Wt::WContainerWidget* parent, const card_input& in,
 	                                         const char* heading_tag);
 
-	// The student's cards, read for `user_id`: assignments_for (by schedule
-	// name), each schedule's meetings and extra-credit windows, and one
-	// entries_for over the span of every meeting and window. A card ignores the record's range: a schedule has its
-	// own. add_correct is left empty for the caller.
+	// The student's cards, read for `user_id`: assignments_for (by schedule name), each schedule's meetings and
+	// extra-credit windows, and one entries_for over the span of every meeting and window. A card ignores the
+	// record's range: a schedule has its own. add_correct is left empty for the caller.
 	std::vector<card_input> cards_for(schedule_db& schedules, attendance_db& store, long long user_id,
 	                                  card_viewer viewer, sys_seconds now, const time_zone* zone,
 	                                  const display::date_format& formats);

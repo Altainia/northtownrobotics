@@ -384,8 +384,8 @@ TEST_CASE("extra credit is in the figures, a line under them and the recent tabl
 
 	// The window's row among the recent meetings, newest first: Wed's window,
 	// then Tue's meeting, then Mon's.
-	const auto start  = html.find("Recent meetings, newest first");
-	const auto end    = html.find(R"(id="lettering-7-all")");
+	const auto start = html.find("Recent meetings, newest first");
+	const auto end   = html.find(R"(id="lettering-7-all")");
 	REQUIRE(start != std::string::npos);
 	REQUIRE(end != std::string::npos);
 	const auto recent = html.substr(start, end - start);

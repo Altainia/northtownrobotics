@@ -558,3 +558,26 @@ TEST_CASE("lettering: running percent takes extra credit at the next ended meeti
 	CHECK(attendance::running_percent(results, ex) == expected);
 	CHECK(attendance::running_percent(results, {}) == attendance::running_percent(results));
 }
+
+TEST_CASE("lettering: the days a schedule's reads cover take in its windows", "[lettering]")
+{
+	using attendance::day_span;
+	using attendance::days_spanned;
+	using attendance::extra_credit;
+	using attendance::meeting;
+	const std::vector<meeting> meetings{meeting{.id = 1, .day = 2026y / November / 16, .start = 15h, .end = 18h},
+	                                    meeting{.id = 2, .day = 2026y / November / 20, .start = 15h, .end = 18h}};
+	const std::vector<extra_credit> before{
+	  extra_credit{.id = 9, .day = 2026y / November / 14, .start = 10h, .end = 12h}};
+	const std::vector<extra_credit> after{
+	  extra_credit{.id = 9, .day = 2026y / November / 21, .start = 10h, .end = 12h}};
+
+	CHECK(days_spanned({}, {}) == std::nullopt);
+	CHECK(days_spanned(meetings, {}) == day_span{.first = 2026y / November / 16, .last = 2026y / November / 20});
+	CHECK(days_spanned(meetings, before) == day_span{.first = 2026y / November / 14, .last = 2026y / November / 20});
+	CHECK(days_spanned(meetings, after) == day_span{.first = 2026y / November / 16, .last = 2026y / November / 21});
+	CHECK(days_spanned({}, after) == day_span{.first = 2026y / November / 21, .last = 2026y / November / 21});
+	// Grown from what an earlier schedule spanned.
+	CHECK(days_spanned({}, before, day_span{.first = 2026y / December / 1, .last = 2026y / December / 3}) ==
+	      day_span{.first = 2026y / November / 14, .last = 2026y / December / 3});
+}

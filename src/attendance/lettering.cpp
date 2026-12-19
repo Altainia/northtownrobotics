@@ -254,6 +254,35 @@ namespace attendance
 		return f;
 	}
 
+	std::optional<day_span> days_spanned(const std::vector<meeting>&      meetings,
+	                                     const std::vector<extra_credit>& windows, std::optional<day_span> so_far)
+	{
+		const auto take = [&so_far](year_month_day day) {
+			if(!so_far.has_value())
+			{
+				so_far = day_span{.first = day, .last = day};
+				return;
+			}
+			if(std::chrono::sys_days{day} < std::chrono::sys_days{so_far->first})
+			{
+				so_far->first = day;
+			}
+			if(std::chrono::sys_days{day} > std::chrono::sys_days{so_far->last})
+			{
+				so_far->last = day;
+			}
+		};
+		for(const auto& m: meetings)
+		{
+			take(m.day);
+		}
+		for(const auto& w: windows)
+		{
+			take(w.day);
+		}
+		return so_far;
+	}
+
 	figures figures_of(const std::vector<meeting_result>& results)
 	{
 		figures f;
