@@ -5,7 +5,7 @@ import path from 'node:path';
 import { letteringAdminClaimLinkFile, letteringAdminCredentials } from '../playwright.config';
 import { CLAIM_LINK, accountId, allowAttendanceEditing, createAccount, deleteAccountIfPresent } from '../accounts';
 import { claimAccount } from '../claim-flow';
-import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm } from '../wt-helpers';
+import { clickSettled, gotoSettled, holdLiveTicks, markUnscripted, setForm, submitForm } from '../wt-helpers';
 import { expectTabKeepsPlace } from '../scroll-watch';
 import { expectToast, toast } from '../toasts';
 import {
@@ -31,6 +31,17 @@ const letteringAdminStateFile = path.join(path.dirname(letteringAdminClaimLinkFi
 // The calendar date in the team's zone, YYYY-MM-DD.
 function chicagoDay(at: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(at);
+}
+
+// A 3:00–6:00 pm meeting's when on the Dates tab for a YYYY-MM-DD day:
+// "Mon, Dec 14 · 3:00 pm – 6:00 pm", the year after the date when it is not
+// this year's.
+function meetingWhen(day: string): RegExp {
+  const [y, m, d] = day.split('-').map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' }).format(date);
+  const month = new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' }).format(date);
+  return new RegExp(`${weekday}, ${month} ${d}(, ${y})? · 3:00 pm – 6:00 pm`);
 }
 
 // A YYYY-MM-DD `days` before another.
@@ -1064,7 +1075,18 @@ test('a coach adds, edits and removes an extra-credit window, and the card count
     // Yesterday has no meeting: a window there, 10:00–11:00 am.
     const yesterday = daysBefore(chicagoDay(new Date()), 1);
     const monthFold = `attendance-meetings-${yesterday.slice(0, 7)}-fold`;
+
+    // The premises the steps below lean on, checked before they are used:
+    // the planted baseline of 1 h credited (the forgotten day's paired
+    // hour), and a 3:00–6:00 pm meeting on the absent day.
+    await gotoSettled(page, `/attendance/student/${planted.studentId}`);
+    await expect(page.locator(`#lettering-${sid}-credited`)).toHaveText('1 h');
     await gotoSettled(page, `/attendance/schedules/${sid}/dates`);
+    await openScheduleFold(page, `attendance-meetings-${planted.days.absent.slice(0, 7)}-fold`);
+    await expect(
+      page.locator('#attendance-meetings tr[id^="attendance-meeting-"]').filter({ hasText: meetingWhen(planted.days.absent) }),
+    ).toHaveCount(1);
+
     await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
 
     // A window wholly inside a meeting is refused on Starts at, the popup open.
@@ -1159,6 +1181,89 @@ test('a coach adds, edits and removes an extra-credit window, and the card count
       async () => student?.context.close(),
       () => removeLettering(page, made),
       () => context.close(),
+    );
+  }
+});
+
+test('a schedule of extra credit alone: the card lists the windows under No meetings from', async ({ browser }) => {
+  test.setTimeout(240_000);
+  const tag = Date.now().toString(36);
+  const made: { name?: string; username?: string } = {};
+  const { context, page } = await adminPage(browser);
+  try {
+    const today = chicagoDay(new Date());
+    const yesterday = daysBefore(today, 1);
+    const from = daysBefore(today, 3);
+    made.name = `E2E lettering ${tag}`;
+    made.username = `e2e-lettering-student-${tag}`;
+    await createAccount(page, made.username, `Lettering Student ${tag}`, 'Student');
+    const studentId = (await accountId(page, made.username)) ?? '';
+    expect(studentId).toMatch(/^\d+$/);
+    const sid = await newSchedule(page, made.name);
+    const eid = await addExtraCredit(page, yesterday, '10:00', '11:00');
+    await expect(page.locator('#attendance-meetings-empty')).toHaveText('There are no meetings yet.');
+    await assignStudent(page, studentId, from);
+    for (const time of ['10:00', '11:00']) {
+      await addOnDayPage(page, studentId, yesterday, time);
+    }
+
+    await gotoSettled(page, `/attendance/student/${studentId}`);
+    const card = page.locator(`#lettering-${sid}`);
+    await expect(page.locator(`#lettering-${sid}-heading`)).toHaveText(`Lettering: ${made.name}`);
+    await expect(page.locator(`#lettering-${sid}-none`)).toHaveText(/^No meetings from .+ on\.$/);
+    const table = card.locator('table');
+    await expect(table.locator('caption')).toHaveText('Extra credit, newest first');
+    const windowRow = table.locator('tbody tr', { has: page.locator(`#lettering-${sid}-correct-extra-${eid}`) });
+    await expect(windowRow.locator('td').first()).toHaveText('Extra credit');
+    await expect(windowRow.locator('td').nth(1)).toHaveText('1 h');
+    // No meeting to measure against: no figures and no chart.
+    await expect(page.locator(`#lettering-${sid}-figures`)).toHaveCount(0);
+    await expect(card.locator('.lettering-chart')).toHaveCount(0);
+  } finally {
+    await cleanUp(
+      () => removeLettering(page, made),
+      () => context.close(),
+    );
+  }
+});
+
+test('a window removed in one browser answers Edit in another', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const name = `E2E lettering ${Date.now().toString(36)}`;
+  const a = await adminPage(browser);
+  const b = await adminPage(browser);
+  try {
+    const sid = await newSchedule(a.page, name);
+    const yesterday = daysBefore(chicagoDay(new Date()), 1);
+    const monthFold = `attendance-meetings-${yesterday.slice(0, 7)}-fold`;
+    const eid = await addExtraCredit(a.page, yesterday, '10:00', '11:00');
+
+    // B draws the window, and holds its ticks so nothing redraws it.
+    await gotoSettled(b.page, `/attendance/schedules/${sid}/dates`);
+    await b.page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    await holdLiveTicks(b.page);
+    await openScheduleFold(b.page, monthFold);
+    await expect(b.page.locator(`#attendance-extra-${eid}-edit`)).toBeVisible();
+
+    // A removes it.
+    await gotoSettled(a.page, `/attendance/schedules/${sid}/dates`);
+    await a.page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    await openScheduleFold(a.page, monthFold);
+    await clickSettled(a.page, `#attendance-extra-${eid}-remove`);
+    await expect(a.page.locator('dialog#attendance-schedule-confirm')).toBeVisible();
+    await clickSettled(a.page, '#attendance-extra-remove-action');
+    await expectToast(a.page, 'Removed the extra-credit window.');
+
+    // B's Edit opens nothing and says so; the row is gone.
+    await clickSettled(b.page, `#attendance-extra-${eid}-edit`);
+    await expect(b.page.locator('#attendance-schedule-summary')).toHaveText('That extra-credit window no longer exists.');
+    await expect(b.page.locator('dialog#attendance-schedule-dialog')).toBeHidden();
+    await expect(b.page.locator(`#attendance-extra-${eid}`)).toHaveCount(0);
+  } finally {
+    await cleanUp(
+      () => b.context.close(),
+      () => deleteScheduleIfPresent(a.page, name),
+      () => a.context.close(),
     );
   }
 });
