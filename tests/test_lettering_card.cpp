@@ -493,3 +493,35 @@ TEST_CASE("a table of meetings alone keeps the meetings' captions", "[lettering_
 	CHECK(html.find("Every meeting, oldest first") != std::string::npos);
 	CHECK(html.find("and extra credit") == std::string::npos);
 }
+
+TEST_CASE("extra credit banked before any meeting has ended leads the headline", "[lettering_card]")
+{
+	// The season's one meeting is still to come; a window on Wed 25 November
+	// has earned 1 h 20 min.
+	const std::vector<meeting> meetings{meeting_on(1, 2026y / November / 27, 15h, 18h)};
+	const auto results = attendance::results_for(meetings, 2026y / November / 1, {}, noon, chicago());
+	REQUIRE(results.front().phase == attendance::meeting_phase::to_come);
+	for(const auto viewer: {attendance::card_viewer::coach, attendance::card_viewer::student})
+	{
+		const bool        coach = viewer == attendance::card_viewer::coach;
+		const std::string rest  = coach ? " · needs 80% by Nov 27" : " · 80% needed by Nov 27";
+		INFO(coach);
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+			Wt::WContainerWidget       root;
+			auto                       in = input_for(results, viewer);
+			in.extras                     = one_window();
+			attendance::add_lettering_card(&root, in, "h3");
+			CHECK(text_of(root, "lettering-7-headline") == "1 h 20 min of extra credit so far" + rest);
+		}
+		{
+			// With nothing earned it stays No meetings yet.
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+			Wt::WContainerWidget       root;
+			attendance::add_lettering_card(&root, input_for(results, viewer), "h3");
+			CHECK(text_of(root, "lettering-7-headline") == "No meetings yet" + rest);
+		}
+	}
+}
