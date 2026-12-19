@@ -193,26 +193,61 @@ TEST_CASE("ticking writes at once, sets the count in place and leaves the task f
 	CHECK(find_by_id<Wt::WText>(editor, id_of("checklist-item-", fx.items[0], "-by"))->text().empty());
 }
 
-TEST_CASE("Enter's Add adds the item and keeps the field for the next", "[checklist_panel]")
+TEST_CASE("Enter's Add holds the item pending, unwritten, and keeps the field for the next", "[checklist_panel]")
 {
 	Wt::Test::WTestEnvironment  env;
 	Wt::WApplication            app{env};
 	test_support::toast_capture toasts;
 	seeded                      fx{"checklist-panel-add", {"a"}};
-	auto* const                 panel = fx.panel(app, coach_caps());
+	auto* const                 panel   = fx.panel(app, coach_caps());
+	int                         changes = 0;
+	panel->pending_changed().connect([&] { ++changes; });
 
 	panel->type_new_item_for_test(fx.checklist, "Spare bolts");
 	CHECK(panel->has_draft());
 	panel->add_item_for_test(fx.checklist);
-	CHECK(fx.texts() == std::vector<std::string>{"a", "Spare bolts"});
+	// Not written: shown at the end of its checklist, marked as pending.
+	CHECK(fx.texts() == std::vector<std::string>{"a"});
+	CHECK(panel->pending_count() == 1);
+	CHECK(panel->pending_by_checklist() ==
+	      std::map<long long, std::vector<std::string>>{{fx.checklist, {"Spare bolts"}}});
+	CHECK(changes == 1);
 	CHECK(panel->new_item_text_for_test(fx.checklist).empty());
 	CHECK_FALSE(panel->has_draft());
 	CHECK(toasts.said() == "Added.");
+	CHECK(text_of(*panel, "task-checklists-summary-note") == "Save changes to keep it.");
 	CHECK(panel->focus_target_for_test() == id_of("checklist-", fx.checklist, "-new"));
-	CHECK(contains(render(*panel), ">Spare bolts<"));
+	const auto html = render(*panel);
+	CHECK(contains(html, R"(id="checklist-pending-1")"));
+	CHECK(contains(html, ">Spare bolts<"));
+	CHECK(contains(html, "checklist-item-pending"));
+	CHECK(contains(html, ">Not saved<"));
+	CHECK(contains(html, R"(id="checklist-pending-1-remove")"));
+	// No box, no Edit, no moves; after the stored item.
+	auto* const row = find_by_id<Wt::WContainerWidget>(*panel, "checklist-pending-1");
+	REQUIRE(row != nullptr);
+	const auto row_html = render(*row);
+	CHECK_FALSE(contains(row_html, "checkbox"));
+	CHECK_FALSE(contains(row_html, "-edit"));
+	CHECK_FALSE(contains(row_html, "-up\""));
+	CHECK_FALSE(contains(row_html, "data-checklist-item"));
+	CHECK(html.find(id_of("checklist-item-", fx.items[0])) < html.find("checklist-pending-1"));
+	CHECK(text_of(*panel, id_of("checklist-", fx.checklist, "-count")) == "0 of 1");
+
+	// Written by the editor's Save (commit_pending), then drawn as stored.
+	const auto version   = fx.db.find_task(fx.task)->version;
+	const auto committed = panel->commit_pending();
+	CHECK(committed.added == 1);
+	CHECK(committed.refusals.empty());
+	CHECK(fx.texts() == std::vector<std::string>{"a", "Spare bolts"});
+	CHECK(fx.db.find_task(fx.task)->version == version);
+	CHECK(panel->pending_count() == 0);
+	CHECK(changes == 2);
+	CHECK(find_by_id<Wt::WWidget>(*panel, "checklist-pending-1") == nullptr);
+	CHECK(text_of(*panel, id_of("checklist-", fx.checklist, "-count")) == "0 of 2");
 }
 
-TEST_CASE("a paste adds one item per line", "[checklist_panel]")
+TEST_CASE("a paste holds one pending item per line, written together", "[checklist_panel]")
 {
 	Wt::Test::WTestEnvironment  env;
 	Wt::WApplication            app{env};
@@ -222,8 +257,84 @@ TEST_CASE("a paste adds one item per line", "[checklist_panel]")
 
 	panel->type_new_item_for_test(fx.checklist, "a\n\nb\r\nc");
 	panel->add_item_for_test(fx.checklist);
-	CHECK(fx.texts() == std::vector<std::string>{"a", "b", "c"});
+	CHECK(fx.texts().empty());
+	CHECK(panel->pending_count() == 3);
 	CHECK(toasts.said() == "Added 3 items.");
+	CHECK(text_of(*panel, "task-checklists-summary-note") == "Save changes to keep them.");
+	CHECK(panel->commit_pending().added == 3);
+	CHECK(fx.texts() == std::vector<std::string>{"a", "b", "c"});
+}
+
+TEST_CASE("Remove discards a pending item and puts the focus on what is left", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-pending-remove", {"a"}};
+	auto* const                 panel = fx.panel(app, coach_caps());
+
+	panel->type_new_item_for_test(fx.checklist, "one\ntwo");
+	panel->add_item_for_test(fx.checklist);
+	REQUIRE(panel->pending_count() == 2);
+	panel->remove_pending_for_test(1);
+	CHECK(panel->pending_by_checklist() == std::map<long long, std::vector<std::string>>{{fx.checklist, {"two"}}});
+	CHECK(find_by_id<Wt::WWidget>(*panel, "checklist-pending-1") == nullptr);
+	CHECK(panel->focus_target_for_test() == "checklist-pending-2-remove");
+	CHECK(toasts.said() == "Removed.");
+	click(*panel, "checklist-pending-2-remove");
+	CHECK(panel->pending_count() == 0);
+	CHECK(panel->focus_target_for_test() == id_of("checklist-", fx.checklist, "-new"));
+	CHECK(fx.texts() == std::vector<std::string>{"a"});
+}
+
+TEST_CASE("the item limit counts the pending items with the stored ones", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	std::vector<std::string>    many;
+	for(int i = 0; i < 198; ++i)
+	{
+		many.push_back("item " + std::to_string(i));
+	}
+	seeded      fx{"checklist-panel-pending-limit", many};
+	auto* const panel = fx.panel(app, coach_caps());
+
+	panel->type_new_item_for_test(fx.checklist, "x");
+	panel->add_item_for_test(fx.checklist);
+	REQUIRE(panel->pending_count() == 1);
+	panel->type_new_item_for_test(fx.checklist, "y\nz");
+	panel->add_item_for_test(fx.checklist);
+	CHECK(panel->summary_text() == "A checklist can have at most 200 items; this one has room for 1 more.");
+	CHECK(panel->pending_count() == 1);
+	CHECK(panel->new_item_text_for_test(fx.checklist) == "y\nz");
+
+	// Checked again at Save: room taken elsewhere since keeps them pending.
+	REQUIRE(fx.db.add_items(fx.checklist, {"theirs", "also theirs"}).has_value());
+	const auto committed = panel->commit_pending();
+	CHECK(committed.added == 0);
+	CHECK(committed.refusals ==
+	      std::vector<std::string>{"A checklist can have at most 200 items; this one is full."});
+	CHECK(panel->pending_count() == 1);
+	CHECK(find_by_id<Wt::WWidget>(*panel, "checklist-pending-1") != nullptr);
+}
+
+TEST_CASE("pending items whose checklist was deleted are refused at Save and kept", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-pending-gone", {"a"}};
+	auto* const                panel = fx.panel(app, coach_caps());
+
+	panel->type_new_item_for_test(fx.checklist, "Spare bolts");
+	panel->add_item_for_test(fx.checklist);
+	REQUIRE(fx.db.delete_checklist(fx.checklist, "Shopping", 1, 2).has_value());
+	const auto committed = panel->commit_pending();
+	CHECK(committed.added == 0);
+	CHECK(committed.refusals ==
+	      std::vector<std::string>{"These items weren't added: the checklist “Shopping” was deleted."});
+	CHECK(panel->pending_count() == 1);
+	CHECK(find_by_id<Wt::WWidget>(*panel, "checklist-pending-1") != nullptr);
 }
 
 TEST_CASE("a paste past the limit adds nothing and keeps the text", "[checklist_panel]")
@@ -333,6 +444,7 @@ TEST_CASE("an open edit is not taken over by another tab's change through a late
 	// Any other redraw of the checklist (an item added here) must not adopt "Theirs".
 	panel->type_new_item_for_test(fx.checklist, "Spare bolts");
 	panel->add_item_for_test(fx.checklist);
+	REQUIRE(panel->commit_pending().added == 1);
 	REQUIRE(fx.texts().size() == 3);
 	panel->save_edit_for_test(fx.items[0]);
 
@@ -1134,6 +1246,7 @@ TEST_CASE("without scripts another press keeps the boxes as posted and writes no
 	panel->set_box_for_test(fx.items[0], true);
 	panel->type_new_item_for_test(fx.checklist, "c");
 	panel->add_item_for_test(fx.checklist);
+	REQUIRE(panel->commit_pending().added == 1);
 	CHECK(fx.texts() == std::vector<std::string>{"a", "b", "c"});
 	CHECK_FALSE(fx.item(fx.items[0]).checked);
 	// Still ticked on the page, unsaved; Save ticks saves it.
@@ -1203,6 +1316,68 @@ TEST_CASE("a drop moves the item and refocuses its grip", "[checklist_panel]")
 	CHECK(panel->summary_text().empty());
 }
 
+TEST_CASE("a drop in the quick look moves the item as on the page", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-drop-popup", {"a", "b", "c"}};
+	const auto                  a = fx.items[0], b = fx.items[1], c = fx.items[2];
+	auto* const                 popup = app.root()->addNew<tasks::checklist_panel>(
+    fx.db, fx.task, tasks::permissions_for(coach_caps(), fx.db.settings()),
+    tasks::checklist_panel_deps{.users = fx.users, .check = fixed_actor(coach_caps()), .viewer_id = 1});
+
+	popup->drop_for_test(std::to_string(fx.checklist), std::to_string(a), 2, stamp_of({a, b, c}));
+	CHECK(fx.texts() == std::vector<std::string>{"b", "c", "a"});
+	CHECK(toasts.said() == "Moved “a” to position 3 of 3.");
+	CHECK(popup->focus_target_for_test() == id_of("checklist-item-", a, "-grip"));
+
+	// Still re-checked: c, drawn before where b lands, is deleted elsewhere.
+	toasts.clear();
+	REQUIRE(fx.db.delete_item(c, "c").has_value());
+	popup->drop_for_test(std::to_string(fx.checklist), std::to_string(b), 1, stamp_of({b, c, a}));
+	CHECK(popup->summary_text() == "This list changed since it was shown. Nothing was moved.");
+	CHECK(fx.texts() == std::vector<std::string>{"b", "a"});
+	CHECK(toasts.said().empty());
+}
+
+TEST_CASE("an item's moves are one stack, a gap where a move is not offered", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-stack", {"a", "b", "c"}};
+	auto* const                panel = fx.panel(app, coach_caps());
+	const auto                 html  = render(*panel);
+	// Every row's actions end in one stack; the first and last hold a gap for
+	// the move they do not have, so all three stacks line up.
+	std::size_t stacks = 0;
+	for(auto at = html.find("checklist-move-stack"); at != std::string::npos;
+	    at      = html.find("checklist-move-stack", at + 1))
+	{
+		++stacks;
+	}
+	CHECK(stacks == 3);
+	std::size_t gaps = 0;
+	for(auto at = html.find("checklist-move-gap"); at != std::string::npos;
+	    at      = html.find("checklist-move-gap", at + 1))
+	{
+		++gaps;
+	}
+	CHECK(gaps == 2);
+	CHECK_FALSE(contains(html, "checklist-move-slot"));
+	// Up and down of the middle row sit in the same stack, up first.
+	auto* const up   = find_by_id<Wt::WPushButton>(*panel, id_of("checklist-item-", fx.items[1], "-up"));
+	auto* const down = find_by_id<Wt::WPushButton>(*panel, id_of("checklist-item-", fx.items[1], "-down"));
+	REQUIRE(up != nullptr);
+	REQUIRE(down != nullptr);
+	CHECK(up->parent() == down->parent());
+	CHECK(up->parent()->styleClass() == "checklist-move-stack");
+	auto* const stack = dynamic_cast<Wt::WContainerWidget*>(up->parent());
+	REQUIRE(stack != nullptr);
+	CHECK(stack->indexOf(up) == 0);
+	CHECK(stack->indexOf(down) == 1);
+}
+
 TEST_CASE("a drop whose neighbours changed is refused and puts the list back", "[checklist_panel]")
 {
 	Wt::Test::WTestEnvironment  env;
@@ -1247,7 +1422,7 @@ TEST_CASE("a drop naming another checklist's item is ignored", "[checklist_panel
 	CHECK(panel->focus_target_for_test().empty());
 }
 
-TEST_CASE("no grip in the quick look or with one item", "[checklist_panel]")
+TEST_CASE("a grip on the page and in the quick look, never with one item", "[checklist_panel]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -1263,11 +1438,15 @@ TEST_CASE("no grip in the quick look or with one item", "[checklist_panel]")
 
 	auto* const popup = app.root()->addNew<tasks::checklist_panel>(
 	  fx.db, fx.task, tasks::permissions_for(coach_caps(), fx.db.settings()),
-	  tasks::checklist_panel_deps{
-	    .users = fx.users, .check = fixed_actor(coach_caps()), .viewer_id = 1, .in_popup = true});
-	CHECK(find_by_id<Wt::WPushButton>(*popup, id_of("checklist-item-", fx.items[0], "-grip")) == nullptr);
-	CHECK_FALSE(contains(render(*popup), "data-checklist-grip"));
-	CHECK_FALSE(contains(render(*popup), "checklist-drop-bridge"));
+	  tasks::checklist_panel_deps{.users = fx.users, .check = fixed_actor(coach_caps()), .viewer_id = 1});
+	// The quick look draws the grip, its help and the drop bridge as the page
+	// does: checklist.js lifts inside the open <dialog> (inDialog).
+	CHECK(find_by_id<Wt::WPushButton>(*popup, id_of("checklist-item-", fx.items[0], "-grip")) != nullptr);
+	CHECK(contains(render(*popup), "data-checklist-grip"));
+	CHECK(contains(render(*popup), "checklist-grip-help"));
+	CHECK(popup->drop_bridge_for_test() != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*popup, id_of("checklist-item-", only[0], "-grip")) == nullptr);
+	app.root()->removeWidget(popup);
 
 	// Nor for a viewer who may not edit.
 	auto* const reader = app.root()->addNew<tasks::checklist_panel>(
@@ -1276,7 +1455,30 @@ TEST_CASE("no grip in the quick look or with one item", "[checklist_panel]")
 	CHECK_FALSE(contains(render(*reader), "data-checklist-grip"));
 	// Its bridge is there all the same, so grips drawn if it becomes editable
 	// in place have somewhere to report; every drop is re-checked.
-	CHECK(find_by_id<Wt::WWidget>(*reader, "checklist-drop-bridge") != nullptr);
+	CHECK(reader->drop_bridge_for_test() != nullptr);
+}
+
+TEST_CASE("a second panel's drop bridge takes its drops while the first is alive", "[checklist_panel]")
+{
+	// The quick look's Reload builds a new editor while the old one is retired,
+	// still alive. The application keeps the first signal exposed under a name,
+	// so two bridges under one id would leave every drop with the old one.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-two-bridges", {"a", "b"}};
+	auto* const                retired    = fx.panel(app, coach_caps());
+	auto* const                fresh      = fx.panel(app, coach_caps());
+	auto* const                old_bridge = retired->drop_bridge_for_test();
+	auto* const                new_bridge = fresh->drop_bridge_for_test();
+	REQUIRE(old_bridge != nullptr);
+	REQUIRE(new_bridge != nullptr);
+	// A JSignal is exposed under "<its owner's id>.<its name>" (encodeCmd),
+	// and WApplication::addExposedSignal never replaces a name already taken
+	// (decodeExposedSignal, which would show it, is private): distinct names
+	// are what let the fresh bridge's drops reach it.
+	CHECK(old_bridge->id() != new_bridge->id());
+	CHECK(old_bridge->dropped().encodeCmd() != new_bridge->dropped().encodeCmd());
+	CHECK(new_bridge->dropped().encodeCmd().ends_with(".checklistDrop"));
 }
 
 // ---- Live updates (plan Task 8) ----
@@ -1632,8 +1834,9 @@ TEST_CASE("an edit's words moved by Rename are said then, and not again at the n
 
 	click(panel, id_of("checklist-", fx.checklist, "-rename-cancel"));
 	panel.add_item_for_test(fx.checklist);
+	// The moved words were said by the rename's press; the add's note is its own.
 	CHECK(toasts.said() == "Added.");
-	CHECK(text_of(panel, "task-checklists-summary-note").empty());
+	CHECK(text_of(panel, "task-checklists-summary-note") == "Save changes to keep it.");
 }
 
 TEST_CASE("an add refused because its checklist was deleted elsewhere says the text was not added",
@@ -1665,4 +1868,404 @@ TEST_CASE("a paste refused names the line as typed, blank lines counted", "[chec
 	panel.type_new_item_for_test(fx.checklist, "ok\n\n" + std::string(201, 'x'));
 	panel.add_item_for_test(fx.checklist);
 	CHECK(panel.summary_text() == "Line 3: An item can be at most 200 characters.");
+}
+
+// ── Pending items and the task's Save changes (2026-12-19-checklist-polish-design.md, decision 1) ──
+
+namespace
+{
+	// Another person's edit of the task's description: it moves the task's version.
+	void edit_elsewhere(seeded& fx, const std::string& description)
+	{
+		const auto           now = fx.db.find_task(fx.task);
+		tasks::update_fields edit;
+		edit.title        = now->title;
+		edit.description  = description;
+		edit.type_id      = now->type_id;
+		edit.start_date   = now->start_date;
+		edit.end_date     = now->end_date;
+		edit.assignee_ids = now->assignee_ids;
+		REQUIRE(fx.db.update_task(fx.task, edit, now->version, 2).has_value());
+	}
+
+	void add_pending(tasks::checklist_panel& panel, long long checklist, const std::string& text)
+	{
+		panel.type_new_item_for_test(checklist, text);
+		panel.add_item_for_test(checklist);
+	}
+} // namespace
+
+TEST_CASE("pending items are named on the save bar and are unsaved work", "[checklist_panel][pending]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-pending-unsaved", {"a"}};
+	with_editor                 page{fx};
+	auto&                       panel = page.panel();
+
+	CHECK(page.editor.unsaved_text_for_test() == "No unsaved changes.");
+	CHECK_FALSE(page.editor.has_unsaved_work());
+	add_pending(panel, fx.checklist, "Spare bolts");
+	CHECK(page.editor.unsaved_text_for_test() == "Unsaved changes: 1 checklist item.");
+	CHECK(page.editor.has_unsaved_work());
+	page.editor.set_title_for_test("Pack for the big event");
+	add_pending(panel, fx.checklist, "Zip ties");
+	CHECK(page.editor.unsaved_text_for_test() == "Unsaved changes: Title and 2 checklist items.");
+
+	// Removing them all leaves only the title.
+	panel.remove_pending_for_test(1);
+	panel.remove_pending_for_test(2);
+	CHECK(page.editor.unsaved_text_for_test() == "Unsaved changes: Title.");
+	page.editor.set_title_for_test("Pack for the event");
+	CHECK(page.editor.unsaved_text_for_test() == "No unsaved changes.");
+	CHECK_FALSE(page.editor.has_unsaved_work());
+}
+
+TEST_CASE("Save writes the fields, then the pending items, raising the version once", "[checklist_panel][pending]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-pending-save", {"a"}};
+	with_editor                 page{fx};
+	auto&                       panel   = page.panel();
+	const auto                  version = fx.db.find_task(fx.task)->version;
+
+	page.editor.set_title_for_test("Pack for the big event");
+	add_pending(panel, fx.checklist, "Spare bolts\nZip ties");
+	page.editor.save_for_test();
+
+	CHECK(fx.db.find_task(fx.task)->title == "Pack for the big event");
+	CHECK(fx.db.find_task(fx.task)->version == version + 1);
+	CHECK(fx.texts() == std::vector<std::string>{"a", "Spare bolts", "Zip ties"});
+	CHECK(panel.pending_count() == 0);
+	CHECK(toasts.said() == "Saved.");
+	CHECK(page.editor.unsaved_text_for_test() == "No unsaved changes.");
+	CHECK_FALSE(page.editor.has_unsaved_work());
+}
+
+TEST_CASE("a Save with only pending items writes only them, whatever changed the task since",
+          "[checklist_panel][pending]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-pending-only", {"a"}};
+	with_editor                 page{fx};
+	auto&                       panel = page.panel();
+
+	add_pending(panel, fx.checklist, "Spare bolts");
+	edit_elsewhere(fx, "Theirs");
+	const auto version = fx.db.find_task(fx.task)->version;
+	page.editor.save_for_test();
+
+	CHECK(fx.texts() == std::vector<std::string>{"a", "Spare bolts"});
+	CHECK(fx.db.find_task(fx.task)->version == version);
+	CHECK(fx.db.find_task(fx.task)->description == "Theirs");
+	CHECK_FALSE(page.editor.has_conflict_detail());
+	CHECK(toasts.said() == "Saved.");
+	CHECK(page.editor.summary_text().empty());
+	CHECK_FALSE(page.editor.has_unsaved_work());
+}
+
+TEST_CASE("a Save refused as stale keeps the pending items unwritten", "[checklist_panel][pending]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-pending-stale", {"a"}};
+	with_editor                page{fx};
+	auto&                      panel = page.panel();
+
+	page.editor.set_title_for_test("Mine");
+	add_pending(panel, fx.checklist, "Spare bolts");
+	edit_elsewhere(fx, "Theirs");
+	page.editor.save_for_test();
+
+	CHECK(page.editor.has_conflict_detail());
+	CHECK(fx.texts() == std::vector<std::string>{"a"});
+	CHECK(panel.pending_count() == 1);
+	CHECK(find_by_id<Wt::WWidget>(panel, "checklist-pending-1") != nullptr);
+	// Theirs adopted under the fields: the description typed (as loaded) now
+	// differs from it too.
+	CHECK(page.editor.unsaved_text_for_test() == "Unsaved changes: Title, Description and 1 checklist item.");
+
+	// Saved again: the deliberate overwrite writes the items too.
+	page.editor.save_for_test();
+	CHECK(fx.db.find_task(fx.task)->title == "Mine");
+	CHECK(fx.texts() == std::vector<std::string>{"a", "Spare bolts"});
+	CHECK(panel.pending_count() == 0);
+}
+
+TEST_CASE("pending items whose checklist went are refused in the save bar's summary, the fields saved",
+          "[checklist_panel][pending]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-pending-save-gone", {"a"}};
+	with_editor                 page{fx};
+	auto&                       panel = page.panel();
+
+	page.editor.set_title_for_test("Pack for the big event");
+	add_pending(panel, fx.checklist, "Spare bolts");
+	REQUIRE(fx.db.delete_checklist(fx.checklist, "Shopping", 1, 2).has_value());
+	page.editor.save_for_test();
+
+	CHECK(fx.db.find_task(fx.task)->title == "Pack for the big event");
+	CHECK(page.editor.summary_text() == "These items weren't added: the checklist “Shopping” was deleted.");
+	// The fields were saved and the items were not: the toast says which.
+	CHECK(toasts.shows("Saved the task's fields."));
+	CHECK_FALSE(toasts.shows("Saved."));
+	CHECK(panel.pending_count() == 1);
+	CHECK(page.editor.unsaved_text_for_test() == "Unsaved changes: 1 checklist item.");
+	CHECK(page.editor.has_unsaved_work());
+}
+
+TEST_CASE("Revert changes discards the pending items with the fields", "[checklist_panel][pending]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-pending-revert", {"a"}};
+	with_editor                 page{fx};
+	auto&                       panel = page.panel();
+
+	page.editor.set_title_for_test("Mine");
+	add_pending(panel, fx.checklist, "Spare bolts\nZip ties");
+	page.editor.revert_for_test();
+
+	CHECK(panel.pending_count() == 0);
+	CHECK(find_by_id<Wt::WWidget>(panel, "checklist-pending-1") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(panel, "checklist-pending-2") == nullptr);
+	CHECK(page.editor.title_value() == "Pack for the event");
+	CHECK(page.editor.unsaved_text_for_test() == "No unsaved changes.");
+	CHECK_FALSE(page.editor.has_unsaved_work());
+	CHECK(fx.texts() == std::vector<std::string>{"a"});
+}
+
+TEST_CASE("live: a tick redraws a checklist around its pending items", "[checklist_panel][pending][live]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-pending-live", {"a", "b"}};
+	with_editor                page{fx};
+	auto&                      panel = page.panel();
+
+	add_pending(panel, fx.checklist, "Mine");
+	auto* const pending_row = find_by_id<Wt::WWidget>(panel, "checklist-pending-1");
+	REQUIRE(pending_row != nullptr);
+
+	// Elsewhere: an item added, one deleted, one ticked.
+	const auto theirs = fx.db.add_items(fx.checklist, {"Theirs"}).value();
+	REQUIRE(fx.db.delete_item(fx.items[0], "a").has_value());
+	REQUIRE(fx.db.set_ticked(fx.items[1], true, 2).has_value());
+	tick_page(page.editor);
+
+	CHECK(find_by_id<Wt::WWidget>(panel, "checklist-pending-1") == pending_row);
+	CHECK(panel.pending_count() == 1);
+	const auto html = render(panel);
+	CHECK(html.find(id_of("checklist-item-", theirs[0])) < html.find("checklist-pending-1"));
+	CHECK(html.find(id_of("checklist-item-", fx.items[1])) < html.find(id_of("checklist-item-", theirs[0])));
+	CHECK(page.editor.unsaved_text_for_test() == "Unsaved changes: 1 checklist item.");
+
+	// Deleted elsewhere: the block stays drawn while it holds them.
+	REQUIRE(fx.db.delete_checklist(fx.checklist, "Shopping", 2, 2).has_value());
+	tick_page(page.editor);
+	CHECK(find_by_id<Wt::WWidget>(panel, "checklist-pending-1") != nullptr);
+	CHECK(panel.pending_count() == 1);
+}
+
+TEST_CASE("without scripts pending items survive other presses and are written by Save changes",
+          "[checklist_panel][pending]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+	seeded           fx{"checklist-panel-pending-no-script", {"a", "b"}};
+	with_editor      page{fx};
+	auto&            panel = page.panel();
+
+	add_pending(panel, fx.checklist, "c");
+	// Another press (an item moved) redraws the checklist: the pending item stays.
+	panel.move_item_for_test(fx.items[0], +1);
+	CHECK(fx.texts() == std::vector<std::string>{"b", "a"});
+	CHECK(find_by_id<Wt::WWidget>(panel, "checklist-pending-1") != nullptr);
+	add_pending(panel, fx.checklist, "d");
+	page.editor.save_for_test();
+	CHECK(fx.texts() == std::vector<std::string>{"b", "a", "c", "d"});
+	CHECK(panel.pending_count() == 0);
+	CHECK(find_by_id<Wt::WWidget>(panel, "checklist-pending-1") == nullptr);
+}
+
+TEST_CASE("a pending row reads its words, then Not saved, never run together", "[checklist_panel][pending]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-pending-separator", {}};
+	auto* const                panel = fx.panel(app, coach_caps());
+
+	add_pending(*panel, fx.checklist, "Spare bolts");
+	auto* const row = find_by_id<Wt::WContainerWidget>(*panel, "checklist-pending-1");
+	REQUIRE(row != nullptr);
+	const auto html = render(*row);
+	const auto text = html.find(">Spare bolts<");
+	const auto gap  = html.find(R"(class="visually-hidden">, <)");
+	const auto pill = html.find(">Not saved<");
+	REQUIRE(gap != std::string::npos);
+	CHECK(text < gap);
+	CHECK(gap < pill);
+}
+
+TEST_CASE("Delete checklist with pending items asks about them and never says deleted elsewhere",
+          "[checklist_panel][pending]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-pending-own-delete", {"a"}};
+	const auto                  empty = fx.db.add_checklist(fx.task, "Empty", 1).value();
+	with_editor                 page{fx};
+	auto&                       panel   = page.panel();
+	int                         changes = 0;
+	panel.pending_changed().connect([&] { ++changes; });
+
+	add_pending(panel, fx.checklist, "Spare bolts\nZip ties");
+	add_pending(panel, empty, "Tape");
+	REQUIRE(panel.pending_count() == 3);
+	changes = 0;
+
+	panel.open_menu_for_test(fx.checklist);
+	click(panel, id_of("checklist-", fx.checklist, "-delete"));
+	CHECK(contains(render(page.popup),
+	               "It holds 1 item. It is deleted with it. It holds 2 items not saved yet, which go with it."));
+	click(page.popup, "checklist-delete-safe");
+	panel.open_menu_for_test(empty);
+	click(panel, id_of("checklist-", empty, "-delete"));
+	CHECK(contains(render(page.popup), "It holds 1 item not saved yet, which goes with it."));
+	CHECK_FALSE(contains(render(page.popup), "It holds no items."));
+	click(page.popup, "checklist-delete-safe");
+
+	panel.delete_checklist_for_test(fx.checklist);
+	CHECK(toasts.said() == "Deleted the checklist “Shopping”.");
+	CHECK(text_of(panel, "task-checklists-summary-note").empty());
+	CHECK(panel.pending_by_checklist() == std::map<long long, std::vector<std::string>>{{empty, {"Tape"}}});
+	CHECK(changes == 1);
+	CHECK(page.editor.unsaved_text_for_test() == "Unsaved changes: 1 checklist item.");
+
+	panel.delete_checklist_for_test(empty);
+	CHECK(text_of(panel, "task-checklists-summary-note").empty());
+	CHECK(panel.pending_count() == 0);
+	CHECK(changes == 2);
+	CHECK(page.editor.unsaved_text_for_test() == "No unsaved changes.");
+	CHECK_FALSE(page.editor.has_unsaved_work());
+}
+
+TEST_CASE("a press that finds edit_details gone keeps the pending items' words in the note",
+          "[checklist_panel][pending]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-pending-revoked", {"a"}};
+	with_editor                page{fx, auth::capabilities_for(auth::role::student)};
+	auto&                      panel   = page.panel();
+	int                        changes = 0;
+	panel.pending_changed().connect([&] { ++changes; });
+
+	add_pending(panel, fx.checklist, "Spare bolts\nZip ties");
+	REQUIRE(panel.pending_count() == 2);
+	changes                            = 0;
+	auto settings                      = fx.db.settings();
+	settings.allow_member_edit_details = false;
+	REQUIRE(fx.db.update_settings(settings, 1).has_value());
+
+	panel.tick_for_test(fx.items[0], true);
+	CHECK(panel.summary_text() == "You are no longer permitted to edit this task's details.");
+	CHECK(text_of(panel, "task-checklists-summary-note") == "These items weren't added: “Spare bolts”, “Zip ties”.");
+	CHECK(panel.pending_count() == 0);
+	CHECK(changes == 1);
+	CHECK(find_by_id<Wt::WWidget>(panel, "checklist-pending-1") == nullptr);
+	CHECK(page.editor.unsaved_text_for_test() == "No unsaved changes.");
+	CHECK(fx.texts() == std::vector<std::string>{"a"});
+}
+
+TEST_CASE("live: archived elsewhere, the pending items' words are kept in the note",
+          "[checklist_panel][pending][live]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-pending-live-archived", {"a"}};
+	with_editor                page{fx};
+	auto&                      panel = page.panel();
+
+	add_pending(panel, fx.checklist, "Mine");
+	REQUIRE(fx.db.archive_task(fx.task, fx.db.find_task(fx.task)->version, 2).has_value());
+	tick_page(page.editor);
+
+	CHECK(find_by_id<Wt::WWidget>(panel, id_of("checklist-", fx.checklist, "-new")) == nullptr);
+	CHECK(panel.pending_count() == 0);
+	CHECK(find_by_id<Wt::WWidget>(panel, "checklist-pending-1") == nullptr);
+	CHECK(text_of(panel, "task-checklists-summary-note") == "This item wasn't added: “Mine”.");
+	CHECK(panel.summary_text().empty());
+	CHECK(page.editor.unsaved_text_for_test() == "No unsaved changes.");
+}
+
+TEST_CASE("a pending-only Save on a task archived since turns the checklists read-only and keeps the words",
+          "[checklist_panel][pending]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-pending-save-archived", {"a"}};
+	with_editor                 page{fx};
+	auto&                       panel = page.panel();
+
+	add_pending(panel, fx.checklist, "Spare bolts\nZip ties");
+	REQUIRE(fx.db.archive_task(fx.task, fx.db.find_task(fx.task)->version, 2).has_value());
+	page.editor.save_for_test();
+
+	CHECK(page.editor.summary_text() == "This task was not saved: it has been archived, and an archived task is "
+	                                    "read-only. Reload the page to see it as it now stands.");
+	CHECK(text_of(page.editor, "task-editor-summary-note") ==
+	      "These items weren't added: “Spare bolts”, “Zip ties”.");
+	CHECK(panel.pending_count() == 0);
+	CHECK(find_by_id<Wt::WWidget>(panel, id_of("checklist-", fx.checklist, "-new")) == nullptr);
+	CHECK(page.editor.unsaved_text_for_test() == "No unsaved changes.");
+	CHECK_FALSE(toasts.shows("Saved."));
+	CHECK(fx.texts() == std::vector<std::string>{"a"});
+}
+
+TEST_CASE("Revert's question says the added checklist items are removed", "[checklist_panel][pending]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-pending-revert-words", {"a"}};
+	with_editor                page{fx};
+	auto&                      panel = page.panel();
+
+	add_pending(panel, fx.checklist, "Spare bolts\nZip ties");
+	click(page.editor, "task-revert");
+	CHECK(contains(render(page.popup), "Revert your changes to 2 checklist items?"));
+	CHECK(contains(render(page.popup), "The checklist items you added are removed."));
+	click(page.popup, "task-revert-safe");
+
+	page.editor.set_title_for_test("Mine");
+	click(page.editor, "task-revert");
+	CHECK(contains(render(page.popup), "Revert your changes to Title and 2 checklist items?"));
+	CHECK(contains(render(page.popup), "The fields go back to what was last saved, what you typed in them is "
+	                                   "lost, and the checklist items you added are removed."));
+}
+
+TEST_CASE("a retired panel's menu signal never shadows the new panel's", "[checklist_panel]")
+{
+	// As the drop bridges: the quick look's Reload builds a new editor while
+	// the old one is retired, still alive, both panels "task-checklists".
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-two-menus", {"a"}};
+	auto* const                retired = fx.panel(app, coach_caps());
+	auto* const                fresh   = fx.panel(app, coach_caps());
+	CHECK(retired->id() == fresh->id());
+	CHECK(retired->menu_outside_press_for_test().encodeCmd() != fresh->menu_outside_press_for_test().encodeCmd());
+	CHECK(fresh->menu_outside_press_for_test().encodeCmd().ends_with(".checklistMenuOutside"));
 }

@@ -2139,6 +2139,29 @@ namespace
 	}
 } // namespace
 
+TEST_CASE("popup mode draws the checklist grips, their help and a drop bridge", "[task_page][popup]")
+{
+	// checklist.js lifts inside the quick look's open <dialog> (inDialog), so
+	// the panel there is drawn as on the task page.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"popup-checklist-grip"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id    = db.create_task(minimal_task("Pit cart"), 1);
+	const auto     list  = db.add_checklist(id, "Kit", 1).value();
+	const auto     items = db.add_items(list, {"Goggles", "Gloves"}).value();
+
+	auto       editor = make_popup_editor(db, users, id);
+	const auto html   = render(editor);
+	CHECK(html.find("data-checklist-grip") != std::string::npos);
+	CHECK(html.find("checklist-item-" + std::to_string(items[0]) + "-grip") != std::string::npos);
+	CHECK(html.find("checklist-grip-help") != std::string::npos);
+	CHECK(html.find("checklist-drop-bridge") != std::string::npos);
+	CHECK(html.find("checklist-move-stack") != std::string::npos);
+}
+
 TEST_CASE("popup mode draws no h1 and no breadcrumb", "[task_page][popup]")
 {
 	Wt::Test::WTestEnvironment env;

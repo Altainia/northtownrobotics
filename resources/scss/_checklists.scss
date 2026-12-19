@@ -1,4 +1,5 @@
 @use 'variables' as v;
+@use 'move_stack';
 
 // A task's checklists (src/tasks/checklist_panel.cpp), under the description on
 // the task page and in the quick look. Roles only: the count and who ticked an
@@ -224,11 +225,23 @@ html.checklist-drag-active * {
   gap: v.$space-xs;
 }
 
-// The place of a Move up or Move down the row does not have (first, last), so
-// the buttons of every row line up: an icon button's 44px.
-.checklist-move-slot {
-  width: 44px;
-  height: 44px;
+// Move up over Move down, drawn as a team document's are (_move_stack.scss).
+// The place of one the row does not have (first, last) is a gap of a stacked
+// button's size, so every row's stack lines up.
+.checklist-move-stack {
+  @include move_stack.stack;
+}
+
+.checklist-move-gap {
+  width: 32px;
+  height: 24px;
+}
+
+// An item added and not yet saved (decision 1 of the checklist polish): its
+// words, the "Not saved" pill (.state-pill-draft's measured pair) and Remove.
+.checklist-item-pending-row {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
 }
 
 // An item being edited: its field, then Cancel and Save.
@@ -265,6 +278,14 @@ html.checklist-drag-active * {
     .checklist-item-by,
     .checklist-item-actions {
       grid-column: 2;
+    }
+  }
+
+  .checklist-item-pending-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+
+    .checklist-item-actions {
+      grid-column: 1 / -1;
     }
   }
 

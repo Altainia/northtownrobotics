@@ -1271,7 +1271,9 @@ html:has(.task-save-bar) {
   align-items: center;
   justify-content: flex-end;
   gap: v.$space-sm v.$space-md;
-  padding: v.$space-sm 0;
+  // Inset from the band's ends, so the status and the buttons never touch
+  // them, on the task page and in the quick look.
+  padding: v.$space-sm v.$space-md;
   background: v.role(page-bg);
   border-top: 1px solid v.role(divider);
 }

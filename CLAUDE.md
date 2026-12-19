@@ -1054,13 +1054,25 @@ rolled back, `raise_board_revision()` after the commit and only when something w
 is `data-dirty-ignore`). An item edited or deleted since it was drawn, a move whose neighbours drawn either side have gone
 (`list_order::place_in_list`), and a Delete checklist… whose name or item count differs from what the question showed are
 refused with "This checklist changed since it was shown." (moves: `list_order::stale_list_sentence`) and redrawn, the
-typing kept. Adding, renaming and deleting a checklist are Activity events that notify nobody; ticks and
+typing kept. **An added item waits for the task's Save changes** (spec `2026-12-19-checklist-polish-design.md`): it is
+drawn at once with a "Not saved" tag and its own Remove (`#checklist-pending-<n>-remove`), said as the toast "Added." with
+the note "Save changes to keep it.", and handed to the editor through `pending_count()`, `pending_changed()`,
+`commit_pending()` (a `pending_commit`: what was added, the refusals, and whether the task had closed) and
+`discard_pending()`; the editor names them in its status ("Unsaved changes: Title and 2 checklist items."), marks the form
+changed (`ui::mark_changed`, and `ntrDialog.dirtyFrom` in the quick look) and withdraws that mark when the last one is
+removed (`ui::unmark_changed`, `ntrDialog.undirtyFrom`, kept while another server mark stands); Save runs `update_task`
+first, then `add_items` per checklist (a Save holding only items skips `update_task`; fields saved but items refused say
+"Saved the task's fields."), Revert removes them, and a checklist deleted meanwhile, a task closed or the panel turned
+read-only keeps their words in the note ("These items weren't added: …"); deleting one's own checklist takes its
+pending items, which its question counts. Ticks, edits, deletes, moves and every checklist operation stay immediate.
+Adding, renaming and deleting a checklist are Activity events that notify nobody; ticks and
 item edits are not history. **`tasks::checklist_panel`** (`src/tasks/checklist_panel.{hpp,cpp}`, in `task_editor`, on the
 task page and in the quick look) re-derives `edit_details` at every press; an archived task's checklists are drawn
 read-only and a review task has none. Each item is a `ui::form_checkbox` box (`#checklist-item-<iid>-box`) with its
 "ticked by <name> · <when>" (`ui::short_when`, `auth::removed_member_name`), Edit (one edit open at a time; a refused edit's
 words go to "Add an item", said in the note), Delete (immediate) and Move up / Move down; a checklist's "⋯"
-(`#checklist-<cid>-more`, `ntChecklistMoreOutside`) holds Rename…, Move up, Move down, Uncheck all… and Delete checklist…
+(`#checklist-<cid>-more`, `ntChecklistMoreOutside`, its signal owned by a child with no fixed id, so a quick look's
+retired panel never shadows it) holds Rename…, Move up, Move down, Uncheck all… and Delete checklist…
 (asked through the screen's `confirm_popup`); "+ Add checklist" (`#checklist-add-open`). **Without JavaScript** the "⋯"
 actions are plain buttons in the header (the same ids), the questions are in place (`add_inline_confirmation`), the add
 form is drawn open, a box's change writes nothing, and **Save ticks** (`#checklist-<cid>-save-ticks`) writes only the boxes
@@ -1068,8 +1080,9 @@ that differ from what was drawn (`apply_ticks`), so a box left as drawn never un
 every box with any press, another press's redraw keeps the boxes as posted (`m_posted_ticks`) and writes none, and Uncheck
 all or Delete forgets them. **Items drag within their checklist** (`resources/js/checklist.js`, a `drag_gesture.js`
 configuration `checklist`, `keyboard: true`, the documents' geometry): a grip (`#checklist-item-<iid>-grip`, scripts only,
-two or more items, never in the quick look) reports `window.ntrChecklistDrop(checklistId, itemId, index, build)` to
-`checklist_drop_bridge` (built whenever the panel is not in the quick look), and a drop is the Move buttons' own path.
+two or more items, in the quick look too, its Move up / Move down a stacked pair, `resources/scss/_move_stack.scss`) reports `window.ntrChecklistDrop(checklistId, itemId, index, build)` to
+`checklist_drop_bridge` (one per panel, under Wt's own id and the class `checklist-drop-bridge`, so a quick look's
+retired editor's bridge never shadows the new one), and a drop is the Move buttons' own path.
 **Live**: a task page ticks every 5 s; `task_editor` is its `ui::live_screen` (`ctx.show_live(editor)`), and the board's
 quick look calls `task_editor::live_checklists` from `quick_look::live_check(facts)`. `checklist_panel::live_update` reads
 the checklists once per tick and redraws only what differs (a tick elsewhere set in place); it never redraws an add field,
@@ -2388,7 +2401,7 @@ any other control (the task page's
 `#task-unsaved` line follows the form this way, "Unsaved changes." / "No unsaved changes.", so it and Save
 never disagree; the server only names the fields, "Unsaved changes: Title and End.");
 `mark_saved` shows `saved_label` ("Saved ✓") until the next change, `mark_changed` and `mark_clean`
-set the state from the server, and `recheck_dirty` asks the browser to judge the fields again after the
+set the state from the server (`unmark_changed` withdraws a mark alone, leaving typed fields judged), and `recheck_dirty` asks the browser to judge the fields again after the
 server heard of one typed (an image key typed and left; `mark_changed` there would keep the key typed back
 dirty). A pick is `mark_changed`, through `add_choose_image_button`'s `on_picked`. `settle_clean` is
 the clean for "a field's change left nothing unsaved"
@@ -2567,10 +2580,11 @@ gesture (a mouse or pen lift after 6 px, a touch long press after 450 ms, the co
 cancelled with its pointer down waiting for that pointer's release); `album_drag.js`, `people_drag.js`,
 `section_drag.js`, `documents_drag.js`, `pages_drag.js`, `sponsors_drag.js` and `document_headings_drag.js` are
 configurations of it (what lifts, the list, the geometry, the report), required after it by `site_shell` (`pages_drag.js`,
-`sponsors_drag.js` and then `document_headings_drag.js` after `documents_drag.js`, whose drop geometry they reuse). Two options a configuration may take: **`lists`** (a drop may land in any of several lists and
+`sponsors_drag.js` and then `document_headings_drag.js` after `documents_drag.js`, whose drop geometry they reuse). Three options a configuration may take: **`lists`** (a drop may land in any of several lists and
 reports `{list, index}`; an empty list shows a drop zone while a drag is under way) and **`keyboard: true`** (Space or
 Enter on the handle lifts, Up / Down move the bar, across lists too, Enter drops, Escape cancels, each step announced
-politely). Another list that drags is another configuration, never a copy (`tests/js/test_drag_gesture.mjs`).
+politely), and **`inDialog: true`** (a list that may stand in a modal popup: the copy, the bar and `#drag-status` are
+drawn inside the innermost open `<dialog>`, and the popup closing mid-drag cancels it; the checklist's). Another list that drags is another configuration, never a copy (`tests/js/test_drag_gesture.mjs`).
 The board's `board_drag.js` is its own (columns, the phone's drop bar).
 
 **`src/admin/editor_anchors.hpp` — the id a Used in link lands on.** `section_anchor(id)` (`section-<id>`,

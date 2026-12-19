@@ -15,6 +15,7 @@
 
 #include "auth/role.hpp"
 #include "auth/user_db.hpp"
+#include "tasks/checklist_panel.hpp"
 #include "tasks/copy_task_form.hpp"
 #include "tasks/quick_look.hpp"
 #include "tasks/task_editor.hpp"
@@ -722,4 +723,46 @@ TEST_CASE("Create copy in the quick look redraws the host and keeps the look ope
 	CHECK(host.look->editor() == editor);
 	CHECK_FALSE(editor->copy_dialog_open_for_test());
 	CHECK(toasts.shows("Copied as “Copy of Fix the intake”."));
+}
+
+TEST_CASE("a pending checklist item is unsaved work in the quick look until Save writes it",
+          "[quick_look][checklists]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"quick-look-pending-item"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id        = db.create_task(minimal_task("Fix the intake"), 1);
+	const auto     checklist = db.add_checklist(id, "Parts", 1).value();
+
+	bare_host host{db, users, coach()};
+	host.look->open(id);
+	auto* const editor = host.look->editor();
+	REQUIRE(editor != nullptr);
+	auto* const panel = dynamic_cast<tasks::checklist_panel*>(host.root.findById("task-checklists"));
+	REQUIRE(panel != nullptr);
+	panel->type_new_item_for_test(checklist, "Roller");
+	panel->add_item_for_test(checklist);
+	CHECK(db.checklists_for(id).front().items.empty());
+	// Closing asks (has_unsaved_work), and so does Reload.
+	CHECK(editor->has_unsaved_work());
+	CHECK(editor->unsaved_text_for_test() == "Unsaved changes: 1 checklist item.");
+	edit_elsewhere(db, id, "Use the new roller.");
+	host.look->live_check();
+	auto* const reload = button_in(host.root, "quick-look-reload");
+	REQUIRE(reload != nullptr);
+	reload->clicked().emit(Wt::WMouseEvent{});
+	auto* const question = dynamic_cast<ui::modal_dialog*>(host.confirm->findById("timeline-confirm"));
+	REQUIRE(question != nullptr);
+	CHECK(question->is_open());
+	button_in(*host.confirm, "quick-look-reload-confirm-safe")->clicked().emit(Wt::WMouseEvent{});
+
+	editor->save_for_test();
+	REQUIRE(db.checklists_for(id).front().items.size() == 1);
+	CHECK(db.checklists_for(id).front().items.front().text == "Roller");
+	CHECK_FALSE(editor->has_unsaved_work());
+	CHECK(toasts.said() == "Saved.");
 }

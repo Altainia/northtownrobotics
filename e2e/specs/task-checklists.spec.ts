@@ -11,7 +11,7 @@ import {
 import { claimAccount } from '../claim-flow';
 import { createAccount } from '../accounts';
 import { openNewTaskPopup } from '../task-board';
-import { clickSettled, gotoSettled, markUnscripted, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { clickSettled, gotoSettled, holdLiveTicks, markUnscripted, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { expectToast } from '../toasts';
 
 // A task's checklists (spec 2026-12-17-checklists-copy-search-design.md, Part
@@ -109,10 +109,18 @@ async function addChecklist(page: Page, name: string, scope = ''): Promise<strin
   return cid;
 }
 
-// Items typed into the checklist's add field, one per line, then Add.
+// Items typed into the checklist's add field, one per line, then Add, then
+// the task's Save changes, which writes them (an added item is pending until
+// then: spec 2026-12-19-checklist-polish-design.md, decision 1).
 async function addItems(page: Page, cid: string, lines: string[]) {
+  const stored = page.locator(`#checklist-${cid}-items > li[data-checklist-item]`);
+  const before = await stored.count();
   await page.locator(`#checklist-${cid}-new`).fill(lines.join('\n'));
   await clickSettled(page, `#checklist-${cid}-add`);
+  await expect(page.locator(`#checklist-${cid}-items > li.checklist-item-pending-row`)).toHaveCount(lines.length);
+  await clickSettled(page, '#save-task');
+  await expectToast(page, 'Saved.');
+  await expect(stored).toHaveCount(before + lines.length);
   for (const line of lines) {
     await expect(page.locator(`#checklist-${cid}-items`)).toContainText(line);
   }
@@ -125,30 +133,166 @@ function itemRow(page: Page, cid: string, text: string): Locator {
 test.describe('checklists', () => {
   test.use({ storageState: checklistsCoachStateFile });
 
-  test('a coach adds a checklist and items, Enter keeping the field', async ({ page }) => {
+  test('a coach adds items, Enter keeping the field, and they wait for Save changes', async ({ page }) => {
     const path = await checklistTask(page, uniqueTitle('adds'));
     await gotoSettled(page, path);
     const cid = await addChecklist(page, 'Packing');
+    await expect(page.locator('#save-task')).toBeDisabled();
 
     const field = page.locator(`#checklist-${cid}-new`);
     await field.fill('Tape');
     await field.press('Enter');
-    await expect(itemRow(page, cid, 'Tape')).toBeVisible();
+    await expectToast(page, 'Added.');
+    await expect(page.locator('#task-checklists-summary-note')).toHaveText('Save changes to keep it.');
+    // Pending: shown at the end, "Not saved", with Remove and no box.
+    const pending = page.locator(`#checklist-${cid}-items > li.checklist-item-pending-row`, { hasText: 'Tape' });
+    await expect(pending).toBeVisible();
+    await expect(pending.locator('.checklist-item-pending')).toHaveText('Not saved');
+    await expect(pending.locator('input[type="checkbox"]')).toHaveCount(0);
+    await expect(pending.locator('[id$="-remove"]')).toBeVisible();
     await expect(field).toBeFocused();
     await expect(field).toHaveValue('');
-    await expect(page.locator(`#checklist-${cid}-count`)).toHaveText('0 of 1');
+    await expect(page.locator(`#checklist-${cid}-count`)).toHaveText('0 of 0');
+    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: 1 checklist item.');
+    await expect(page.locator('#save-task')).toBeEnabled();
     await expect(page.locator('.task-activity')).toContainText('added the checklist Packing');
+
+    // Save changes writes it: a stored row, the bar clean.
+    await clickSettled(page, '#save-task');
+    await expectToast(page, 'Saved.');
+    await expect(page.locator(`#checklist-${cid}-items > li[data-checklist-item]`, { hasText: 'Tape' })).toBeVisible();
+    await expect(page.locator(`#checklist-${cid}-items > li.checklist-item-pending-row`)).toHaveCount(0);
+    await expect(page.locator(`#checklist-${cid}-count`)).toHaveText('0 of 1');
+    await expect(page.locator('#task-unsaved')).toHaveText('No unsaved changes.');
+    await gotoSettled(page, path);
+    await expect(itemRow(page, cid, 'Tape')).toBeVisible();
   });
 
-  test('pasting three lines adds three items', async ({ page }) => {
+  test('pasting three lines adds three pending items, and Revert changes discards them', async ({ page }) => {
     const path = await checklistTask(page, uniqueTitle('paste'));
     await gotoSettled(page, path);
     const cid = await addChecklist(page, 'Spares');
     await page.locator(`#checklist-${cid}-new`).fill('a\nb\nc');
     await clickSettled(page, `#checklist-${cid}-add`);
     await expectToast(page, 'Added 3 items.');
-    await expect(page.locator(`#checklist-${cid}-items > li`)).toHaveCount(3);
+    await expect(page.locator('#task-checklists-summary-note')).toHaveText('Save changes to keep them.');
+    await expect(page.locator(`#checklist-${cid}-items > li.checklist-item-pending-row`)).toHaveCount(3);
     await expect(page.locator(`#checklist-${cid}-new`)).toHaveValue('');
+    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: 3 checklist items.');
+
+    // Leaving asks first.
+    await page.locator('.task-breadcrumb a').first().click();
+    await expect(page.locator('#leave-dialog')).toBeVisible();
+    await clickSettled(page, '#leave-keep');
+    await expect(page.locator('#leave-dialog')).toBeHidden();
+
+    await clickSettled(page, '#task-revert');
+    await expect(page.locator('#task-confirm')).toContainText('Revert your changes to 3 checklist items?');
+    await expect(page.locator('#task-confirm')).toContainText('The checklist items you added are removed.');
+    await clickSettled(page, '#task-revert-action');
+    await expectToast(page, 'Your changes were reverted.');
+    await expect(page.locator(`#checklist-${cid}-items > li`)).toHaveCount(0);
+    await expect(page.locator('#task-unsaved')).toHaveText('No unsaved changes.');
+    await expect(page.locator('#save-task')).toBeDisabled();
+    await gotoSettled(page, path);
+    await expect(page.locator(`#checklist-${cid}-items > li`)).toHaveCount(0);
+  });
+
+  test('in the quick look a pending item asks before closing, and Save changes writes it', async ({ page }) => {
+    const title = uniqueTitle('quick pending');
+    const path = await checklistTask(page, title);
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Kit');
+
+    await gotoSettled(page, '/tasks');
+    await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('a.card-title'));
+    const dialog = page.locator('#board-dialog');
+    await expect(dialog.locator('.task-editor')).toBeVisible();
+    await waitForDomQuiet(page);
+    const field = dialog.locator(`#checklist-${cid}-new`);
+    await field.fill('Goggles');
+    await field.press('Enter');
+    await expectToast(page, 'Added.');
+    await expect(dialog.locator('li.checklist-item-pending-row', { hasText: 'Goggles' })).toBeVisible();
+    await expect(dialog.locator('#task-unsaved')).toHaveText('Unsaved changes: 1 checklist item.');
+    await waitForDomQuiet(page);
+
+    // Closing asks; Keep editing keeps it.
+    await clickSettled(page, '#board-dialog-close');
+    await expect(page.locator('#board-dialog-confirm')).toBeVisible();
+    await clickSettled(page, '#board-dialog-keep');
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+    await expect(dialog).toBeVisible();
+
+    await clickSettled(page, dialog.locator('#save-task'));
+    await expectToast(page, 'Saved.');
+    await expect(dialog.locator(`#checklist-${cid}-items > li[data-checklist-item]`, { hasText: 'Goggles' })).toBeVisible();
+    await expect(dialog.locator('li.checklist-item-pending-row')).toHaveCount(0);
+    await expect(dialog.locator('#task-unsaved')).toHaveText('No unsaved changes.');
+    await waitForDomQuiet(page);
+
+    // Nothing left to ask about: the popup closes at once.
+    await clickSettled(page, '#board-dialog-close');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+    await gotoSettled(page, path);
+    await expect(itemRow(page, cid, 'Goggles')).toBeVisible();
+  });
+
+  test('Add then Remove leaves nothing to save, and Remove keeps a typed title dirty', async ({ page }) => {
+    const title = uniqueTitle('remove pending');
+    const path = await checklistTask(page, title);
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Bag');
+    const field = page.locator(`#checklist-${cid}-new`);
+    const pending = page.locator(`#checklist-${cid}-items > li.checklist-item-pending-row`);
+
+    // Alone: Remove leaves the form clean, Save disabled, leaving asks nothing.
+    await field.fill('Rope');
+    await field.press('Enter');
+    await expect(pending).toHaveCount(1);
+    await expect(page.locator('#save-task')).toBeEnabled();
+    await clickSettled(page, pending.locator('[id$="-remove"]'));
+    await expectToast(page, 'Removed.');
+    await expect(pending).toHaveCount(0);
+    await expect(page.locator('#task-unsaved')).toHaveText('No unsaved changes.');
+    await expect(page.locator('#save-task')).toBeDisabled();
+
+    // With the title typed: Remove leaves the title's change, still to save.
+    await page.locator('#task-editor-title').fill(`${title} renamed`);
+    await expect(page.locator('#save-task')).toBeEnabled();
+    await field.fill('Rope');
+    await field.press('Enter');
+    await expect(pending).toHaveCount(1);
+    await clickSettled(page, pending.locator('[id$="-remove"]'));
+    await expect(pending).toHaveCount(0);
+    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Title.');
+    await expect(page.locator('#save-task')).toBeEnabled();
+    await page.locator('.task-breadcrumb a').first().click();
+    await expect(page.locator('#leave-dialog')).toBeVisible();
+    await clickSettled(page, '#leave-keep');
+
+    // In the quick look: Add then Remove, and closing asks nothing.
+    await page.locator('#task-editor-title').fill(title);
+    await expect(page.locator('#save-task')).toBeDisabled();
+    await gotoSettled(page, '/tasks');
+    await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('a.card-title'));
+    const dialog = page.locator('#board-dialog');
+    await expect(dialog.locator('.task-editor')).toBeVisible();
+    await waitForDomQuiet(page);
+    const quickField = dialog.locator(`#checklist-${cid}-new`);
+    await quickField.fill('Rope');
+    await quickField.press('Enter');
+    const quickPending = dialog.locator('li.checklist-item-pending-row');
+    await expect(quickPending).toHaveCount(1);
+    await clickSettled(page, quickPending.locator('[id$="-remove"]'));
+    await expect(quickPending).toHaveCount(0);
+    await expect(dialog.locator('#task-unsaved')).toHaveText('No unsaved changes.');
+    await expect(dialog.locator('#save-task')).toBeDisabled();
+    await waitForDomQuiet(page);
+    await clickSettled(page, '#board-dialog-close');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
   });
 
   test('ticking shows who and when, and the page has no unsaved changes', async ({ page }) => {
@@ -380,10 +524,15 @@ test.describe('checklists', () => {
       await expect(plain.locator(`#checklist-${cid}-more`)).toHaveCount(0);
       await expect(plain.locator(`#checklist-${cid}-rename`)).toBeVisible();
 
-      // Two lines, two items: Enter is a newline here.
+      // Two lines, two pending items: Enter is a newline here. Save changes
+      // writes them.
       await plain.locator(`#checklist-${cid}-new`).fill('One\nTwo');
       await plain.locator(`#checklist-${cid}-add`).click();
-      await expect(plain.locator(`#checklist-${cid}-items > li`)).toHaveCount(2);
+      await expect(plain.locator(`#checklist-${cid}-items > li.checklist-item-pending-row`)).toHaveCount(2);
+      await expect(plain.locator(`#checklist-${cid}-count`)).toHaveText('0 of 0');
+      await plain.locator('#save-task').click();
+      await expect(plain.locator(`#checklist-${cid}-items > li[data-checklist-item]`)).toHaveCount(2);
+      await expect(plain.locator(`#checklist-${cid}-items > li.checklist-item-pending-row`)).toHaveCount(0);
       await expect(plain.locator(`#checklist-${cid}-count`)).toHaveText('0 of 2');
 
       // Another tab ticks Two.
@@ -420,6 +569,7 @@ test.describe('checklists', () => {
     const gamma = await idOf('Gamma');
     const grip = (iid: string) => page.locator(`#checklist-item-${iid}-grip`);
     await expect(grip(alpha)).toBeVisible();
+    await holdLiveTicks(page);
 
     // The mouse: Alpha pressed on its grip and let go over the lower part of
     // Beta's row, where a drop lands after it.
@@ -454,6 +604,152 @@ test.describe('checklists', () => {
     // Both written: the order after a reload.
     await gotoSettled(page, path);
     await expect.poll(order).toEqual(['Beta', 'Gamma', 'Alpha']);
+  });
+
+  test('in the quick look an item is dragged by its grip, the popup staying open', async ({ page }) => {
+    const title = uniqueTitle('quick drag');
+    const path = await checklistTask(page, title);
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Bench');
+    await addItems(page, cid, ['Alpha', 'Beta', 'Gamma']);
+    const idOf = async (text: string) =>
+      (await itemRow(page, cid, text).getAttribute('id'))!.replace('checklist-item-', '');
+    const alpha = await idOf('Alpha');
+
+    await gotoSettled(page, '/tasks');
+    // The board must never lift the card under the popup: any lift sets
+    // html.board-drag-active, which this records.
+    await page.evaluate(() => {
+      const w = window as unknown as { boardLifted: boolean };
+      w.boardLifted = false;
+      new MutationObserver(() => {
+        if (document.documentElement.classList.contains('board-drag-active')) w.boardLifted = true;
+      }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    });
+    await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('a.card-title'));
+    const dialog = page.locator('#board-dialog');
+    await expect(dialog.locator('.task-editor')).toBeVisible();
+    await waitForDomQuiet(page);
+    const order = () =>
+      dialog
+        .locator(`#checklist-${cid}-items > li .checklist-item-text`)
+        .evaluateAll((els) => els.map((e) => e.textContent ?? ''));
+    // No tick redraws the shared board (or holds the press back, ready()'s
+    // in-flight wait) while this test drags.
+    await holdLiveTicks(page);
+    const grip = dialog.locator(`#checklist-item-${alpha}-grip`);
+    await expect(grip).toBeVisible();
+    await expect(grip).toHaveAttribute('aria-describedby', 'checklist-grip-help');
+    await expect(dialog.locator('#checklist-grip-help')).toHaveCount(1);
+
+    // Lifted, then Escape: the drag is put back and the popup stays open.
+    // The list in the middle of the popup, clear of its sticky save bar.
+    await dialog.locator(`#checklist-${cid}-items`).evaluate((list) => list.scrollIntoView({ block: 'center' }));
+    let from = (await grip.boundingBox())!;
+    let gamma = (await itemRow(page, cid, 'Gamma').boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2 + 10, { steps: 3 });
+    await page.mouse.move(from.x + from.width / 2, gamma.y + gamma.height * 0.8, { steps: 12 });
+    // Drawn inside the popup (the top layer), never under it in the page.
+    await expect(page.locator('#board-dialog > .checklist-drop-bar')).toBeVisible();
+    await expect(page.locator('#board-dialog > .checklist-drag-copy')).toHaveText('Alpha');
+    await expect(page.locator('body > .checklist-drop-bar')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#board-dialog > .checklist-drop-bar')).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+    await page.mouse.up();
+    await expect(dialog).toBeVisible();
+    expect(await order()).toEqual(['Alpha', 'Beta', 'Gamma']);
+
+    // Lifted again and let go over the lower part of Gamma's row: moved last.
+    await waitForDomQuiet(page);
+    from = (await grip.boundingBox())!;
+    gamma = (await itemRow(page, cid, 'Gamma').boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2 + 10, { steps: 3 });
+    await page.mouse.move(from.x + from.width / 2, gamma.y + gamma.height * 0.8, { steps: 12 });
+    await expect(page.locator('#board-dialog > .checklist-drop-bar')).toBeVisible();
+    await page.mouse.up();
+    await expectToast(page, 'Moved “Alpha” to position 3 of 3.');
+    await expect.poll(order).toEqual(['Beta', 'Gamma', 'Alpha']);
+    await expect(dialog.locator(`#checklist-item-${alpha}-grip`)).toBeFocused();
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('#board-dialog > .checklist-drop-bar')).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { boardLifted: boolean }).boardLifted)).toBe(false);
+
+    // Written: the task page after a reload shows the new order.
+    await gotoSettled(page, path);
+    await expect
+      .poll(() =>
+        page
+          .locator(`#checklist-${cid}-items > li .checklist-item-text`)
+          .evaluateAll((els) => els.map((e) => e.textContent ?? ''))
+      )
+      .toEqual(['Beta', 'Gamma', 'Alpha']);
+  });
+
+  test('an item\'s Move up and Move down are one stack at the right', async ({ page }) => {
+    const path = await checklistTask(page, uniqueTitle('stack'));
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Shelf');
+    await addItems(page, cid, ['One', 'Two', 'Three']);
+    const two = (await itemRow(page, cid, 'Two').getAttribute('id'))!.replace('checklist-item-', '');
+    const one = (await itemRow(page, cid, 'One').getAttribute('id'))!.replace('checklist-item-', '');
+    const up = (await page.locator(`#checklist-item-${two}-up`).boundingBox())!;
+    const down = (await page.locator(`#checklist-item-${two}-down`).boundingBox())!;
+    // Stacked: the same x and width, Move down directly under Move up.
+    expect(Math.abs(up.x - down.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(up.width - down.width)).toBeLessThanOrEqual(1);
+    expect(down.y).toBeGreaterThanOrEqual(up.y + up.height - 1);
+    expect(down.y - (up.y + up.height)).toBeLessThanOrEqual(2);
+    // Every row's stack lines up: the first row's Move down is in the same
+    // column as the middle row's.
+    const firstDown = (await page.locator(`#checklist-item-${one}-down`).boundingBox())!;
+    expect(Math.abs(firstDown.x - down.x)).toBeLessThanOrEqual(1);
+    // At the right of the row: nothing of the row's actions after it.
+    const row = (await itemRow(page, cid, 'Two').boundingBox())!;
+    expect(row.x + row.width - (up.x + up.width)).toBeLessThanOrEqual(2);
+    // And it still moves.
+    await clickSettled(page, `#checklist-item-${two}-up`);
+    await expectToast(page, 'Moved “Two” to position 1 of 3.');
+  });
+
+  test('the save bar\'s status and button sit inside its band, in the popup and on the page', async ({ page }) => {
+    const title = uniqueTitle('save bar');
+    const path = await checklistTask(page, title);
+    const inset = async (scope: string) => {
+      const bar = (await page.locator(`${scope} #task-save-bar`).boundingBox())!;
+      const status = (await page.locator(`${scope} #task-unsaved`).boundingBox())!;
+      const save = (await page.locator(`${scope} #save-task`).boundingBox())!;
+      return { left: status.x - bar.x, right: bar.x + bar.width - (save.x + save.width) };
+    };
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await gotoSettled(page, path);
+      await expect(page.locator('#task-unsaved')).toBeVisible();
+      const onPage = await inset('');
+      expect(onPage.left, `page ${width}: status inset`).toBeGreaterThanOrEqual(8);
+      expect(onPage.right, `page ${width}: Save inset`).toBeGreaterThanOrEqual(8);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)
+      ).toBe(true);
+
+      await gotoSettled(page, '/tasks');
+      await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('a.card-title'));
+      await expect(page.locator('#board-dialog .task-editor')).toBeVisible();
+      await waitForDomQuiet(page);
+      await expect(page.locator('#board-dialog #task-unsaved')).toBeVisible();
+      const inPopup = await inset('#board-dialog');
+      expect(inPopup.left, `popup ${width}: status inset`).toBeGreaterThanOrEqual(8);
+      expect(inPopup.right, `popup ${width}: Save inset`).toBeGreaterThanOrEqual(8);
+      const fits = await page
+        .locator('#board-dialog > .modal-dialog-body')
+        .evaluate((body) => body.scrollWidth <= body.clientWidth);
+      expect(fits).toBe(true);
+    }
   });
 
   test('two browsers ticking at once each see both ticks', async ({ page, browser }) => {
@@ -582,11 +878,14 @@ test.describe('checklists', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator(`#checklist-${second}-menu`)).toBeHidden();
 
-    // Its Add adds.
+    // Its Add adds, written by Save changes.
     await page.locator(`#checklist-${second}-new`).fill('Five');
     await clickSettled(page, `#checklist-${second}-add`);
     await expectToast(page, 'Added.');
     await expect.poll(order).toEqual(['One', 'Three', 'Two', 'Four', 'Five']);
+    await clickSettled(page, '#save-task');
+    await expectToast(page, 'Saved.');
+    await expect(page.locator(`#checklist-${second}-items > li[data-checklist-item]`)).toHaveCount(5);
 
     // The moved row's Move up moves it.
     await clickSettled(page, `#checklist-item-${three}-up`);

@@ -216,6 +216,15 @@
     sync();
   }
 
+  // The server's mark withdrawn (what it marked for, a pending checklist
+  // item, is gone): judged by the fields again, their baselines kept, so a
+  // field still typed keeps the form dirty and one put back leaves it clean.
+  function unmark(form) {
+    if (!form) return;
+    form[MARK] = false;
+    recompute(form);
+  }
+
   // The server heard of a field changed (an image key typed and left):
   // judged by the fields, as typing is, so a key put back is no change. A
   // pick also comes here, and is then marked (.mark) on its own.
@@ -574,6 +583,9 @@
     },
     check: function (id) {
       check(document.getElementById(id));
+    },
+    unmark: function (id) {
+      unmark(document.getElementById(id));
     },
     sync: sync,
   };
