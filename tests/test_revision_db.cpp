@@ -5,7 +5,6 @@
 #include <Wt/Dbo/backend/Sqlite3.h>
 #include <Wt/WDateTime.h>
 
-#include <unistd.h>
 
 #include <array>
 #include <atomic>
@@ -21,6 +20,7 @@
 #include "admin/revision_db.hpp"
 #include "content/content_db.hpp"
 #include "paths.hpp"
+#include "temp_path.hpp"
 
 namespace
 {
@@ -31,7 +31,9 @@ namespace
 	// concurrent-demotion race.
 	std::filesystem::path unique_temp_db_path(const std::string& stem)
 	{
-		return std::filesystem::temp_directory_path() / (stem + "-" + std::to_string(::getpid()) + ".sqlite3");
+		auto path = test_support::unique_temp_path(stem);
+		path += ".sqlite3";
+		return path;
 	}
 
 	// The outcome of one record() call, safe to hand back across a thread

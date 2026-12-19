@@ -6,7 +6,6 @@
 #include <Wt/Dbo/backend/Sqlite3.h>
 #include <Wt/WDateTime.h>
 
-#include <unistd.h>
 
 #include <chrono>
 #include <filesystem>
@@ -21,6 +20,7 @@
 #include "auth/display_name.hpp"
 #include "auth/user_db.hpp"
 #include "db/migrator.hpp"
+#include "temp_path.hpp"
 
 namespace
 {
@@ -28,7 +28,9 @@ namespace
 
 	std::filesystem::path unique_temp_db_path(const std::string& stem)
 	{
-		return std::filesystem::temp_directory_path() / (stem + "-" + std::to_string(::getpid()) + ".sqlite3");
+		auto path = test_support::unique_temp_path(stem);
+		path += ".sqlite3";
+		return path;
 	}
 
 	class temp_db_file

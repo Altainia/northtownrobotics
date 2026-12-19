@@ -5,7 +5,6 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
-#include <unistd.h>
 
 #include <chrono>
 #include <filesystem>
@@ -24,17 +23,20 @@
 #include "mail/mail_queue.hpp"
 #include "mail/mail_service.hpp"
 #include "mail/scheduler.hpp"
+#include "temp_path.hpp"
 
 namespace
 {
 	// A real file, not ":memory:" — these tests need a second connection
 	// (a fresh mail::queue or contact_db) to read back what the service
 	// wrote, the same way northtown.db is shared by every domain in
-	// production. One path per test, keyed on the pid so parallel ctest runs
+	// production. One path per call (test_support::unique_temp_path), so parallel ctest runs
 	// cannot collide.
 	std::filesystem::path unique_temp_db_path(const std::string& stem)
 	{
-		return std::filesystem::temp_directory_path() / (stem + "-" + std::to_string(::getpid()) + ".sqlite3");
+		auto path = test_support::unique_temp_path(stem);
+		path += ".sqlite3";
+		return path;
 	}
 
 	mail::config configured_digest_cfg(const std::string& contact_notify_to = "team@example.org")
