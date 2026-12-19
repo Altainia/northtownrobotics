@@ -142,7 +142,8 @@ test.describe('checklists', () => {
     const field = page.locator(`#checklist-${cid}-new`);
     await field.fill('Tape');
     await field.press('Enter');
-    await expectToast(page, 'Added. Save changes to keep it.');
+    await expectToast(page, 'Added.');
+    await expect(page.locator('#task-checklists-summary-note')).toHaveText('Save changes to keep it.');
     // Pending: shown at the end, "Not saved", with Remove and no box.
     const pending = page.locator(`#checklist-${cid}-items > li.checklist-item-pending-row`, { hasText: 'Tape' });
     await expect(pending).toBeVisible();
@@ -173,7 +174,8 @@ test.describe('checklists', () => {
     const cid = await addChecklist(page, 'Spares');
     await page.locator(`#checklist-${cid}-new`).fill('a\nb\nc');
     await clickSettled(page, `#checklist-${cid}-add`);
-    await expectToast(page, 'Added 3 items. Save changes to keep them.');
+    await expectToast(page, 'Added 3 items.');
+    await expect(page.locator('#task-checklists-summary-note')).toHaveText('Save changes to keep them.');
     await expect(page.locator(`#checklist-${cid}-items > li.checklist-item-pending-row`)).toHaveCount(3);
     await expect(page.locator(`#checklist-${cid}-new`)).toHaveValue('');
     await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: 3 checklist items.');
@@ -186,6 +188,7 @@ test.describe('checklists', () => {
 
     await clickSettled(page, '#task-revert');
     await expect(page.locator('#task-confirm')).toContainText('Revert your changes to 3 checklist items?');
+    await expect(page.locator('#task-confirm')).toContainText('The checklist items you added are removed.');
     await clickSettled(page, '#task-revert-action');
     await expectToast(page, 'Your changes were reverted.');
     await expect(page.locator(`#checklist-${cid}-items > li`)).toHaveCount(0);
@@ -209,7 +212,7 @@ test.describe('checklists', () => {
     const field = dialog.locator(`#checklist-${cid}-new`);
     await field.fill('Goggles');
     await field.press('Enter');
-    await expectToast(page, 'Added. Save changes to keep it.');
+    await expectToast(page, 'Added.');
     await expect(dialog.locator('li.checklist-item-pending-row', { hasText: 'Goggles' })).toBeVisible();
     await expect(dialog.locator('#task-unsaved')).toHaveText('Unsaved changes: 1 checklist item.');
     await waitForDomQuiet(page);
@@ -234,6 +237,62 @@ test.describe('checklists', () => {
     await expect(page.locator('#board-dialog-confirm')).toBeHidden();
     await gotoSettled(page, path);
     await expect(itemRow(page, cid, 'Goggles')).toBeVisible();
+  });
+
+  test('Add then Remove leaves nothing to save, and Remove keeps a typed title dirty', async ({ page }) => {
+    const title = uniqueTitle('remove pending');
+    const path = await checklistTask(page, title);
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Bag');
+    const field = page.locator(`#checklist-${cid}-new`);
+    const pending = page.locator(`#checklist-${cid}-items > li.checklist-item-pending-row`);
+
+    // Alone: Remove leaves the form clean, Save disabled, leaving asks nothing.
+    await field.fill('Rope');
+    await field.press('Enter');
+    await expect(pending).toHaveCount(1);
+    await expect(page.locator('#save-task')).toBeEnabled();
+    await clickSettled(page, pending.locator('[id$="-remove"]'));
+    await expectToast(page, 'Removed.');
+    await expect(pending).toHaveCount(0);
+    await expect(page.locator('#task-unsaved')).toHaveText('No unsaved changes.');
+    await expect(page.locator('#save-task')).toBeDisabled();
+
+    // With the title typed: Remove leaves the title's change, still to save.
+    await page.locator('#task-editor-title').fill(`${title} renamed`);
+    await expect(page.locator('#save-task')).toBeEnabled();
+    await field.fill('Rope');
+    await field.press('Enter');
+    await expect(pending).toHaveCount(1);
+    await clickSettled(page, pending.locator('[id$="-remove"]'));
+    await expect(pending).toHaveCount(0);
+    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Title.');
+    await expect(page.locator('#save-task')).toBeEnabled();
+    await page.locator('.task-breadcrumb a').first().click();
+    await expect(page.locator('#leave-dialog')).toBeVisible();
+    await clickSettled(page, '#leave-keep');
+
+    // In the quick look: Add then Remove, and closing asks nothing.
+    await page.locator('#task-editor-title').fill(title);
+    await expect(page.locator('#save-task')).toBeDisabled();
+    await gotoSettled(page, '/tasks');
+    await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('a.card-title'));
+    const dialog = page.locator('#board-dialog');
+    await expect(dialog.locator('.task-editor')).toBeVisible();
+    await waitForDomQuiet(page);
+    const quickField = dialog.locator(`#checklist-${cid}-new`);
+    await quickField.fill('Rope');
+    await quickField.press('Enter');
+    const quickPending = dialog.locator('li.checklist-item-pending-row');
+    await expect(quickPending).toHaveCount(1);
+    await clickSettled(page, quickPending.locator('[id$="-remove"]'));
+    await expect(quickPending).toHaveCount(0);
+    await expect(dialog.locator('#task-unsaved')).toHaveText('No unsaved changes.');
+    await expect(dialog.locator('#save-task')).toBeDisabled();
+    await waitForDomQuiet(page);
+    await clickSettled(page, '#board-dialog-close');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
   });
 
   test('ticking shows who and when, and the page has no unsaved changes', async ({ page }) => {
@@ -822,7 +881,7 @@ test.describe('checklists', () => {
     // Its Add adds, written by Save changes.
     await page.locator(`#checklist-${second}-new`).fill('Five');
     await clickSettled(page, `#checklist-${second}-add`);
-    await expectToast(page, 'Added. Save changes to keep it.');
+    await expectToast(page, 'Added.');
     await expect.poll(order).toEqual(['One', 'Three', 'Two', 'Four', 'Five']);
     await clickSettled(page, '#save-task');
     await expectToast(page, 'Saved.');
