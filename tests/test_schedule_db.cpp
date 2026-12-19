@@ -129,15 +129,15 @@ namespace
 	};
 } // namespace
 
-TEST_CASE("schedules: a version 1 attendance database is migrated to 2, backed up first", "[schedule_db]")
+TEST_CASE("schedules: a version 1 attendance database is migrated to 3, backed up first", "[schedule_db]")
 {
-	// A fresh database from this build, at version 2 ...
+	// A fresh database from this build, at version 3 ...
 	const auto fresh = make_scratch("schedules-migration-fresh");
 	std::thread{[&] {
 		auth::user_db             users{fresh.db};
 		attendance::attendance_db opened{fresh.db, attendance::people_from(users)};
 	}}.join();
-	REQUIRE(raw_count(fresh.db, attendance_version) == 2);
+	REQUIRE(raw_count(fresh.db, attendance_version) == 3);
 	REQUIRE(raw_count(fresh.db, new_tables) == 3);
 
 	// ... and one as the live site holds it, at version 1 with a number and
@@ -156,8 +156,8 @@ TEST_CASE("schedules: a version 1 attendance database is migrated to 2, backed u
 		                                       .terminal_id     = 1,
 		                                       .client_entry_id = "11111111-2222-3333-4444-555555555555"});
 	}}.join();
-	raw_exec(old.db, {"drop table attendance_schedule", "drop table attendance_meeting",
-	                  "drop table attendance_schedule_student",
+	raw_exec(old.db, {"drop table attendance_extra_credit", "drop table attendance_schedule",
+	                  "drop table attendance_meeting", "drop table attendance_schedule_student",
 	                  "update schema_version set version = 1 where domain = 'attendance'"});
 	REQUIRE(raw_count(old.db, attendance_version) == 1);
 	REQUIRE(raw_count(old.db, new_tables) == 0);
@@ -166,10 +166,11 @@ TEST_CASE("schedules: a version 1 attendance database is migrated to 2, backed u
 	std::thread{[&] {
 		auth::user_db             users{old.db};
 		attendance::attendance_db migrated{old.db, attendance::people_from(users)};
-		CHECK(migrated.schema_version() == 2);
-		CHECK(raw_count(old.db, attendance_version) == 2);
+		CHECK(migrated.schema_version() == 3);
+		CHECK(raw_count(old.db, attendance_version) == 3);
 		CHECK(raw_count(old.db, new_tables) == 3);
-		for(const std::string table: {"attendance_schedule", "attendance_meeting", "attendance_schedule_student"})
+		for(const std::string table:
+		    {"attendance_schedule", "attendance_meeting", "attendance_schedule_student", "attendance_extra_credit"})
 		{
 			INFO(table);
 			CHECK(columns(old.db, table) == columns(fresh.db, table));
@@ -190,7 +191,7 @@ TEST_CASE("schedules: a version 1 attendance database is migrated to 2, backed u
 		backups.push_back(entry.path());
 	}
 	REQUIRE(backups.size() == 1);
-	CHECK(backups.front().filename().string().find("-before-attendance-v1-to-v2.db") != std::string::npos);
+	CHECK(backups.front().filename().string().find("-before-attendance-v1-to-v3.db") != std::string::npos);
 	CHECK(raw_count(backups.front().string(), attendance_version) == 1);
 	CHECK(raw_count(backups.front().string(), "select count(*) from attendance_entry") == 1);
 
@@ -205,9 +206,115 @@ TEST_CASE("schedules: version 2 finds the tables already there and only stamps",
 	raw_exec(file.db, {"update schema_version set version = 1 where domain = 'attendance'"});
 	std::thread{[&] {
 		attendance::attendance_db opened{file.db};
-		CHECK(raw_count(file.db, attendance_version) == 2);
+		CHECK(raw_count(file.db, attendance_version) == 3);
 		CHECK(raw_count(file.db, new_tables) == 3);
 	}}.join();
+}
+
+TEST_CASE("schedules: a version 2 database gains the extra-credit table at 3, meetings intact", "[schedule_db]")
+{
+	const auto old = make_scratch("schedules-migration-v2");
+	long long  s   = 0;
+	std::thread{[&] {
+		attendance::set_team_zone_name("America/Chicago");
+		auth::user_db             users{old.db};
+		attendance::attendance_db opened{old.db, attendance::people_from(users)};
+		attendance::schedule_db   schedules{opened, attendance::people_from(users)};
+		s = *schedules.create("Build season", "80");
+		REQUIRE(schedules.add_meeting(s, at(ymd(2027, 1, 4), 15, 0, 18, 0)).has_value());
+	}}.join();
+	raw_exec(old.db, {"drop table attendance_extra_credit",
+	                  "update schema_version set version = 2 where domain = 'attendance'"});
+	REQUIRE(raw_count(old.db, "select count(*) from sqlite_master where name = 'attendance_extra_credit'") == 0);
+	std::thread{[&] {
+		auth::user_db             users{old.db};
+		attendance::attendance_db migrated{old.db, attendance::people_from(users)};
+		CHECK(migrated.schema_version() == 3);
+		CHECK(raw_count(old.db, attendance_version) == 3);
+		CHECK(raw_count(old.db, "select count(*) from sqlite_master where name = 'attendance_extra_credit'") == 1);
+		CHECK(raw_count(old.db, "select count(*) from sqlite_master where name = "
+		                        "'idx_attendance_extra_credit_schedule_day'") == 1);
+		attendance::schedule_db schedules{migrated, attendance::people_from(users)};
+		CHECK(schedules.meetings_of(s).size() == 1);
+		CHECK(schedules.extra_credit_of(s).empty());
+	}}.join();
+}
+
+TEST_CASE("schedules: extra-credit windows", "[schedule_db]")
+{
+	fixture    f{"schedules-extra-credit"};
+	const auto s = *f.schedules.create("Build season", "80");
+	const auto d = ymd(2027, 1, 4);
+	const auto w = [](year_month_day day, int sh, int sm, int eh, int em, long long id = 0) {
+		const auto m = at(day, sh, sm, eh, em, id);
+		return attendance::extra_credit{.id = id, .day = m.day, .start = m.start, .end = m.end};
+	};
+
+	// Before the first meeting and after the last, with none: accepted.
+	const auto b = f.schedules.add_extra_credit(s, w(d, 9, 0, 10, 0));
+	REQUIRE(b.has_value());
+	REQUIRE(f.schedules.add_meeting(s, at(d, 15, 0, 18, 0)).has_value());
+	REQUIRE(f.schedules.add_meeting(s, at(d, 18, 0, 19, 0)).has_value());
+	const auto before = f.schedules.add_extra_credit(s, w(ymd(2026, 12, 20), 9, 0, 10, 0));
+	const auto after  = f.schedules.add_extra_credit(s, w(ymd(2027, 2, 1), 9, 0, 10, 0));
+	REQUIRE(before.has_value());
+	REQUIRE(after.has_value());
+	const auto list = f.schedules.extra_credit_of(s);
+	REQUIRE(list.size() == 3);
+	CHECK(list[0] == w(ymd(2026, 12, 20), 9, 0, 10, 0, *before));
+	CHECK(list[1] == w(d, 9, 0, 10, 0, *b));
+	CHECK(list[2] == w(ymd(2027, 2, 1), 9, 0, 10, 0, *after));
+	// A window is never a meeting.
+	const auto summary = f.schedules.schedules();
+	REQUIRE(summary.size() == 1);
+	CHECK(summary[0].first == at(d, 15, 0, 18, 0, summary[0].first->id));
+	CHECK(summary[0].last->start == 18h);
+	CHECK(f.schedules.meetings_of(s).size() == 2);
+
+	CHECK(f.schedules.add_extra_credit(s, w(d, 11, 0, 10, 0)).error() == schedule_error::window_bad_times);
+	CHECK(f.schedules.add_extra_credit(s, w(d, 11, 0, 11, 0)).error() == schedule_error::window_bad_times);
+	CHECK(f.schedules.add_extra_credit(s, w(ymd(2027, 3, 14), 2, 10, 2, 40)).error() ==
+	      schedule_error::window_bad_times);
+	CHECK(f.schedules.add_extra_credit(s + 100, w(d, 9, 0, 10, 0)).error() == schedule_error::not_found);
+	// Wholly inside two adjoining meetings, and partly inside.
+	CHECK(f.schedules.add_extra_credit(s, w(d, 16, 0, 18, 30)).error() == schedule_error::all_in_meetings);
+	CHECK(f.schedules.add_extra_credit(s, w(d, 18, 30, 19, 30)).has_value());
+	CHECK(f.schedules.extra_credit_of(s).size() == 4);
+
+	// Update and remove: this schedule's only.
+	CHECK(f.schedules.update_extra_credit(s, w(d, 8, 0, 9, 30, *b)).has_value());
+	CHECK(f.schedules.update_extra_credit(s, w(d, 16, 0, 17, 0, *b)).error() == schedule_error::all_in_meetings);
+	CHECK(f.schedules.update_extra_credit(s, w(d, 12, 0, 11, 0, *b)).error() == schedule_error::window_bad_times);
+	const auto other = *f.schedules.create("Other", "80");
+	CHECK(f.schedules.update_extra_credit(other, w(d, 8, 0, 9, 0, *b)).error() == schedule_error::window_gone);
+	CHECK(f.schedules.remove_extra_credit(other, *b).error() == schedule_error::window_gone);
+	REQUIRE(f.schedules.remove_extra_credit(s, *b).has_value());
+	CHECK(f.schedules.remove_extra_credit(s, *b).error() == schedule_error::window_gone);
+	CHECK(f.schedules.update_extra_credit(s, w(d, 8, 0, 9, 0, *b)).error() == schedule_error::window_gone);
+	CHECK(f.schedules.extra_credit_of(s).size() == 3);
+
+	// Removing the schedule takes its windows.
+	REQUIRE(f.schedules.remove(s).has_value());
+	CHECK(f.schedules.extra_credit_of(s).empty());
+	CHECK(f.rows("select count(*) from attendance_extra_credit where schedule_id = " + std::to_string(s)) == 0);
+}
+
+TEST_CASE("schedules: at most 1,000 extra-credit windows", "[schedule_db]")
+{
+	fixture                  f{"schedules-extra-credit-max"};
+	const auto               s = *f.schedules.create("Build season", "80");
+	std::vector<std::string> inserts;
+	for(int i = 0; i < attendance::extra_credit_max; ++i)
+	{
+		inserts.push_back("insert into attendance_extra_credit (version, schedule_id, day, start_minute, end_minute) "
+		                  "values (0, " +
+		                  std::to_string(s) + ", '2027-01-04', " + std::to_string(i % 600) + ", " +
+		                  std::to_string(i % 600 + 1) + ")");
+	}
+	raw_exec(f.file.db, inserts);
+	const auto extra = attendance::extra_credit{.day = ymd(2027, 1, 5), .start = 9h, .end = 10h};
+	CHECK(f.schedules.add_extra_credit(s, extra).error() == schedule_error::too_many_windows);
+	CHECK(f.rows("select count(*) from attendance_extra_credit") == attendance::extra_credit_max);
 }
 
 TEST_CASE("schedules: create, names and thresholds", "[schedule_db]")

@@ -140,6 +140,39 @@ namespace attendance
 			  .bind(static_cast<int>(m.end.count()));
 		}
 
+		using window_row = meeting_row;
+
+		std::vector<extra_credit> read_windows(Wt::Dbo::Session& session, long long schedule_id)
+		{
+			std::vector<extra_credit> out;
+			for(const auto& row: session
+			                       .query<window_row>("select id, day, start_minute, end_minute from "
+			                                          "attendance_extra_credit where schedule_id = ? "
+			                                          "order by day, start_minute, id")
+			                       .bind(schedule_id)
+			                       .resultList())
+			{
+				const auto m = to_meeting(row);
+				out.push_back(extra_credit{.id = m.id, .day = m.day, .start = m.start, .end = m.end});
+			}
+			return out;
+		}
+
+		// Wall times in order and not collapsed by the spring change.
+		std::optional<schedule_error> window_times_refusal(const extra_credit& w)
+		{
+			if(!w.day.ok())
+			{
+				return schedule_error::bad_date;
+			}
+			const meeting shape{.id = w.id, .day = w.day, .start = w.start, .end = w.end};
+			if(meeting_refusal(shape).has_value() || collapses(shape, zone_or_null()))
+			{
+				return schedule_error::window_bad_times;
+			}
+			return std::nullopt;
+		}
+
 		long long last_id(Wt::Dbo::Session& session)
 		{
 			return session.query<long long>("select last_insert_rowid()").resultValue();
@@ -338,6 +371,7 @@ namespace attendance
 			                }
 			                dbo().execute("delete from attendance_schedule_student where schedule_id = ?").bind(id);
 			                dbo().execute("delete from attendance_meeting where schedule_id = ?").bind(id);
+			                dbo().execute("delete from attendance_extra_credit where schedule_id = ?").bind(id);
 			                dbo().execute("delete from attendance_schedule where id = ?").bind(id);
 			                return {};
 		                });
@@ -450,6 +484,106 @@ namespace attendance
 			                dbo()
 			                  .execute("delete from attendance_meeting where id = ? and schedule_id = ?")
 			                  .bind(meeting_id)
+			                  .bind(schedule_id);
+			                return {};
+		                });
+	}
+
+	std::vector<extra_credit> schedule_db::extra_credit_of(long long schedule_id)
+	{
+		Wt::Dbo::Transaction t{dbo()};
+		auto                 out = read_windows(dbo(), schedule_id);
+		t.commit();
+		return out;
+	}
+
+	std::expected<long long, schedule_error> schedule_db::add_extra_credit(long long           schedule_id,
+	                                                                       const extra_credit& w)
+	{
+		if(const auto refused = window_times_refusal(w); refused.has_value())
+		{
+			return refuse<long long>(*refused);
+		}
+		return in_write(conn(), dbo(), refuse<long long>(schedule_error::failed), "add_extra_credit",
+		                [&]() -> std::expected<long long, schedule_error> {
+			                if(!read_schedule(dbo(), schedule_id).has_value())
+			                {
+				                return refuse<long long>(schedule_error::not_found);
+			                }
+			                if(read_windows(dbo(), schedule_id).size() >= static_cast<std::size_t>(extra_credit_max))
+			                {
+				                return refuse<long long>(schedule_error::too_many_windows);
+			                }
+			                if(all_inside_meetings(w, read_meetings(dbo(), schedule_id)))
+			                {
+				                return refuse<long long>(schedule_error::all_in_meetings);
+			                }
+			                dbo()
+			                  .execute("insert into attendance_extra_credit (version, schedule_id, day, "
+			                           "start_minute, end_minute) values (0, ?, ?, ?, ?)")
+			                  .bind(schedule_id)
+			                  .bind(iso_day(w.day))
+			                  .bind(static_cast<int>(w.start.count()))
+			                  .bind(static_cast<int>(w.end.count()));
+			                return last_id(dbo());
+		                });
+	}
+
+	std::expected<void, schedule_error> schedule_db::update_extra_credit(long long           schedule_id,
+	                                                                     const extra_credit& w)
+	{
+		if(const auto refused = window_times_refusal(w); refused.has_value())
+		{
+			return refuse<void>(*refused);
+		}
+		return in_write(conn(), dbo(), refuse<void>(schedule_error::failed), "update_extra_credit",
+		                [&]() -> std::expected<void, schedule_error> {
+			                if(!read_schedule(dbo(), schedule_id).has_value())
+			                {
+				                return refuse<void>(schedule_error::not_found);
+			                }
+			                const auto existing = read_windows(dbo(), schedule_id);
+			                if(std::ranges::none_of(existing, [&](const extra_credit& e) { return e.id == w.id; }))
+			                {
+				                return refuse<void>(schedule_error::window_gone);
+			                }
+			                if(all_inside_meetings(w, read_meetings(dbo(), schedule_id)))
+			                {
+				                return refuse<void>(schedule_error::all_in_meetings);
+			                }
+			                dbo()
+			                  .execute("update attendance_extra_credit set day = ?, start_minute = ?, "
+			                           "end_minute = ?, version = version + 1 where id = ? and schedule_id = ?")
+			                  .bind(iso_day(w.day))
+			                  .bind(static_cast<int>(w.start.count()))
+			                  .bind(static_cast<int>(w.end.count()))
+			                  .bind(w.id)
+			                  .bind(schedule_id);
+			                return {};
+		                });
+	}
+
+	std::expected<void, schedule_error> schedule_db::remove_extra_credit(long long schedule_id, long long window_id)
+	{
+		return in_write(conn(), dbo(), refuse<void>(schedule_error::failed), "remove_extra_credit",
+		                [&]() -> std::expected<void, schedule_error> {
+			                if(!read_schedule(dbo(), schedule_id).has_value())
+			                {
+				                return refuse<void>(schedule_error::not_found);
+			                }
+			                const auto there = dbo()
+			                                     .query<long long>("select count(*) from attendance_extra_credit "
+			                                                       "where id = ? and schedule_id = ?")
+			                                     .bind(window_id)
+			                                     .bind(schedule_id)
+			                                     .resultValue();
+			                if(there == 0)
+			                {
+				                return refuse<void>(schedule_error::window_gone);
+			                }
+			                dbo()
+			                  .execute("delete from attendance_extra_credit where id = ? and schedule_id = ?")
+			                  .bind(window_id)
 			                  .bind(schedule_id);
 			                return {};
 		                });

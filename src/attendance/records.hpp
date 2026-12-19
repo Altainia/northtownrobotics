@@ -265,6 +265,25 @@ namespace attendance
 		}
 	};
 
+	// attendance_extra_credit: an extra-credit window, stored exactly as a
+	// meeting is (day, start and end minute) but never a meeting.
+	struct extra_credit_record
+	{
+		long long   schedule_id{0};
+		std::string day;
+		int         start_minute{0};
+		int         end_minute{0};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, schedule_id, "schedule_id");
+			Wt::Dbo::field(a, day, "day");
+			Wt::Dbo::field(a, start_minute, "start_minute");
+			Wt::Dbo::field(a, end_minute, "end_minute");
+		}
+	};
+
 	// attendance_schedule_student: a student assigned to a schedule from a
 	// local date ("YYYY-MM-DD") on. Only ever a Student: the removal and
 	// role-change hooks delete the rows.
