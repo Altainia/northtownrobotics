@@ -305,24 +305,23 @@ namespace attendance
 				{
 					if(shows_controls() && m_dialog != nullptr)
 					{
-						in.add_correct = [this, sid = in.schedule.id, year = in.this_year](Wt::WContainerWidget* cell,
-						                                                                   const meeting_result& m) {
-							build_card_correct(cell, sid, m, year);
+						in.add_correct = [this](Wt::WContainerWidget* cell, const correct_row& row) {
+							build_card_correct(cell, row);
 						};
 					}
 					add_lettering_card(m_host, in, "h3");
 				}
 			}
 
-			// A card's "Correct…" for a meeting that has started: with
-			// JavaScript, the record's popup on that day; without, a link to
-			// the day's own page. Named with the meeting it is on.
-			void build_card_correct(Wt::WContainerWidget* cell, long long schedule_id, const meeting_result& m,
-			                        std::chrono::year this_year)
+			// A card's "Correct…" for a meeting that has started or a listed
+			// extra-credit window: with JavaScript, the record's popup on
+			// that day; without, a link to the day's own page. Named with
+			// the row it is on.
+			void build_card_correct(Wt::WContainerWidget* cell, const correct_row& row)
 			{
-				const auto day  = m.m.day;
-				const auto id   = "lettering-" + std::to_string(schedule_id) + "-correct-" + std::to_string(m.m.id);
-				const auto when = display::event_when(span_of(m.m), m_formats, this_year);
+				const auto day  = row.day;
+				const auto id   = row.id;
+				const auto when = row.when;
 				cell->addNew<ui::scripted_slot>(
 				  [this, day, id, when](Wt::WContainerWidget* slot) {
 					  auto* const press =

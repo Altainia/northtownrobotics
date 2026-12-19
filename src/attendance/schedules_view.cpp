@@ -108,18 +108,38 @@ namespace attendance
 	                                    const schedule_entry& s, sys_seconds now, const time_zone* zone)
 	{
 		const auto            meetings = schedules.meetings_of(s.id);
+		const auto            windows  = schedules.extra_credit_of(s.id);
 		std::vector<risk_row> rows;
+		// Both are by day: the whole of the earliest meeting's or window's
+		// day to the end of the latest's, so derive_day sees each day whole
+		// and a window before the first meeting or after the last is read.
+		std::optional<year_month_day> first;
+		std::optional<year_month_day> last;
+		if(!meetings.empty())
+		{
+			first = meetings.front().day;
+			last  = meetings.back().day;
+		}
+		if(!windows.empty())
+		{
+			if(!first.has_value() || std::chrono::sys_days{windows.front().day} < std::chrono::sys_days{*first})
+			{
+				first = windows.front().day;
+			}
+			if(!last.has_value() || std::chrono::sys_days{windows.back().day} > std::chrono::sys_days{*last})
+			{
+				last = windows.back().day;
+			}
+		}
 		for(const auto& a: schedules.assignments_of(s.id))
 		{
 			risk_row row{.user_id = a.user_id, .name = person_name(users, a.user_id), .f = {}, .s = {}};
-			if(!meetings.empty())
+			if(first.has_value())
 			{
-				// meetings_of is by day: the whole of the first meeting's day
-				// to the end of the last's, so derive_day sees each day whole.
-				const auto from    = day_bounds(meetings.front().day, zone).first;
-				const auto to      = day_bounds(meetings.back().day, zone).second;
-				const auto entries = store.entries_for(a.user_id, from, to);
-				row.f              = figures_of(results_for(meetings, a.from, entries, now, zone));
+				const auto entries =
+				  store.entries_for(a.user_id, day_bounds(*first, zone).first, day_bounds(*last, zone).second);
+				row.f = figures_of(results_for(meetings, a.from, entries, now, zone),
+				                   extra_results_for(windows, meetings, a.from, entries, now, zone));
 			}
 			row.s = standing_of(row.f, s.threshold);
 			rows.push_back(std::move(row));

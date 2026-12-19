@@ -16,6 +16,7 @@
 #include "attendance_record_fixture.hpp"
 #include "attendance/attendance_routes.hpp"
 #include "attendance/lettering.hpp"
+#include "attendance/lettering_card.hpp"
 #include "attendance/schedule_db.hpp"
 #include "attendance/schedule_page.hpp"
 #include "attendance/schedules_view.hpp"
@@ -583,6 +584,102 @@ TEST_CASE("the at-risk table puts the furthest behind first", "[schedules_view]"
 	CHECK(text_of(*widget, "attendance-schedule-facts") ==
 	      "Needs 80% of scheduled time · Nov 16, 2026 to Nov 30, 2026 · "
 	      "6 meetings");
+}
+
+TEST_CASE("extra credit after the last meeting reaches the figures", "[schedules_view][extra]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	const auto                 amy = student(f.r, "amy", "Amy");
+	const auto                 bo  = student(f.r, "bo", "Bo");
+	const auto                 id  = *f.schedules.create("Build season", "80");
+	for(const auto day: {2026y / November / 16, 2026y / November / 17})
+	{
+		REQUIRE(f.schedules.add_meeting(id, attendance::meeting{.day = day, .start = 15h, .end = 18h}));
+	}
+	// A Saturday window after both meetings; Amy and Bo came only to it.
+	const auto saturday = 2026y / November / 21;
+	REQUIRE(f.schedules.add_extra_credit(id, attendance::extra_credit{.day = saturday, .start = 10h, .end = 12h}));
+	attend(f.r, amy, saturday, 10h, 11h + 20min);
+	attend(f.r, bo, saturday, 10h, 11h + 20min);
+	REQUIRE(f.schedules.assign(id, {amy}, 2026y / November / 1) == 1);
+	// Bo's from date is after the window's: it earns him nothing.
+	REQUIRE(f.schedules.assign(id, {bo}, 2026y / November / 22) == 1);
+	const auto s = *f.schedules.find(id);
+
+	SECTION("the at-risk rows")
+	{
+		const auto rows = attendance::risk_rows_for(f.schedules, f.r.store, f.r.fixture.users, s, f.r.now, chicago());
+		REQUIRE(rows.size() == 2);
+		for(const auto& row: rows)
+		{
+			INFO(row.name);
+			if(row.user_id == amy)
+			{
+				CHECK(row.f.extra_credited == 80min);
+				CHECK(row.f.credited == 80min);
+				CHECK(row.f.scheduled_so_far == 6h);
+			}
+			else
+			{
+				CHECK(row.user_id == bo);
+				CHECK(row.f.extra_credited == 0s);
+			}
+		}
+	}
+
+	SECTION("the cards")
+	{
+		const auto amy_cards = attendance::cards_for(f.schedules, f.r.store, amy, attendance::card_viewer::coach,
+		                                             f.r.now, chicago(), {});
+		REQUIRE(amy_cards.size() == 1);
+		CHECK(attendance::figures_of(amy_cards.front().results, amy_cards.front().extras).extra_credited == 80min);
+		const auto bo_cards = attendance::cards_for(f.schedules, f.r.store, bo, attendance::card_viewer::coach,
+		                                            f.r.now, chicago(), {});
+		REQUIRE(bo_cards.size() == 1);
+		CHECK(attendance::figures_of(bo_cards.front().results, bo_cards.front().extras).extra_credited == 0s);
+	}
+}
+
+TEST_CASE("extra credit before a schedule's first meeting reaches the figures", "[schedules_view][extra]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	const auto                 amy = student(f.r, "amy", "Amy");
+	const auto                 id  = *f.schedules.create("Build season", "80");
+	REQUIRE(f.schedules.add_meeting(id, attendance::meeting{.day = 2026y / November / 20, .start = 15h, .end = 18h}));
+	const auto early = 2026y / November / 14;
+	REQUIRE(f.schedules.add_extra_credit(id, attendance::extra_credit{.day = early, .start = 10h, .end = 12h}));
+	attend(f.r, amy, early, 10h, 11h + 20min);
+	REQUIRE(f.schedules.assign(id, {amy}, 2026y / November / 1) == 1);
+	const auto rows =
+	  attendance::risk_rows_for(f.schedules, f.r.store, f.r.fixture.users, *f.schedules.find(id), f.r.now, chicago());
+	REQUIRE(rows.size() == 1);
+	CHECK(rows.front().f.extra_credited == 80min);
+	const auto cards =
+	  attendance::cards_for(f.schedules, f.r.store, amy, attendance::card_viewer::coach, f.r.now, chicago(), {});
+	REQUIRE(cards.size() == 1);
+	CHECK(attendance::figures_of(cards.front().results, cards.front().extras).extra_credited == 80min);
+}
+
+TEST_CASE("a schedule of extra credit alone stays No meetings", "[schedules_view][extra]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	const auto                 amy   = student(f.r, "amy", "Amy");
+	const auto                 id    = *f.schedules.create("Camp", "80");
+	const auto                 early = 2026y / November / 14;
+	REQUIRE(f.schedules.add_extra_credit(id, attendance::extra_credit{.day = early, .start = 10h, .end = 12h}));
+	attend(f.r, amy, early, 10h, 11h + 20min);
+	REQUIRE(f.schedules.assign(id, {amy}, 2026y / November / 1) == 1);
+	const auto rows =
+	  attendance::risk_rows_for(f.schedules, f.r.store, f.r.fixture.users, *f.schedules.find(id), f.r.now, chicago());
+	REQUIRE(rows.size() == 1);
+	CHECK(rows.front().f.extra_credited == 80min);
+	CHECK(rows.front().s == attendance::standing::no_meetings);
 }
 
 TEST_CASE("with nobody assigned, the at-risk table says so", "[schedules_view]")

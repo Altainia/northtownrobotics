@@ -95,11 +95,33 @@ namespace
 	// A Correct… the way the record draws one with scripts.
 	void add_test_correct(attendance::card_input& in)
 	{
-		in.add_correct = [](Wt::WContainerWidget* cell, const meeting_result& m) {
-			auto* const press = ui::add_button(cell, "Correct…", ui::button_kind::secondary,
-			                                   "lettering-7-correct-" + std::to_string(m.m.id), ui::button_size::small);
-			ui::set_button_label(press, "Correct…", "that meeting");
+		in.add_correct = [](Wt::WContainerWidget* cell, const attendance::correct_row& row) {
+			auto* const press =
+			  ui::add_button(cell, "Correct…", ui::button_kind::secondary, row.id, ui::button_size::small);
+			ui::set_button_label(press, "Correct…", row.when);
 		};
+	}
+
+	// The coach's example with one extra-credit window on Wed 25 November,
+	// 15:00–17:00, attended 15:20–16:40: 1 h 20 min, ended by noon on the
+	// 26th.
+	std::vector<attendance::extra_result> one_window(year_month_day day = 2026y / November / 25)
+	{
+		const std::vector<attendance::extra_credit> windows{
+		  attendance::extra_credit{.id = 41, .day = day, .start = 15h, .end = 17h}};
+		const std::vector<entry_view> entries{{.id = 21, .at = at(day, 15h, 20min)},
+		                                      {.id = 22, .at = at(day, 16h, 40min)}};
+		return attendance::extra_results_for(windows, {}, 2026y / November / 1, entries, noon, chicago());
+	}
+
+	// The <tr> holding `needle`, as rendered.
+	std::string row_holding(const std::string& html, const std::string& needle)
+	{
+		const auto at = html.find(needle);
+		REQUIRE(at != std::string::npos);
+		const auto start = html.rfind("<tr", at);
+		const auto end   = html.find("</tr>", at);
+		return html.substr(start, end - start);
 	}
 } // namespace
 
@@ -341,4 +363,109 @@ TEST_CASE("an assignment from after the last meeting says so", "[lettering_card]
 	CHECK(text_of(root, "lettering-7-none") == "No meetings from Dec 1, 2026 on.");
 	CHECK(html.find("lettering-chart") == std::string::npos);
 	CHECK(find_by_id<Wt::WWidget>(root, "lettering-7-figures") == nullptr);
+}
+
+TEST_CASE("extra credit is in the figures, a line under them and the recent table", "[lettering_card]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	Wt::WContainerWidget       root;
+	auto                       in = input_for(three_meetings(), attendance::card_viewer::coach);
+	in.extras                     = one_window();
+	REQUIRE(in.extras.size() == 1);
+	REQUIRE(in.extras.front().earned == 80min);
+	add_test_correct(in);
+	attendance::add_lettering_card(&root, in, "h3");
+	const auto html = render(root);
+
+	// 1 h of the meetings and 1 h 20 min extra.
+	CHECK(text_of(root, "lettering-7-credited") == "2 h 20 min");
+	CHECK(text_of(root, "lettering-7-extra") == "Includes 1 h 20 min of extra credit.");
+
+	// The window's row among the recent meetings, newest first: Wed's window,
+	// then Tue's meeting, then Mon's.
+	const auto start  = html.find("Recent meetings, newest first");
+	const auto end    = html.find(R"(id="lettering-7-all")");
+	REQUIRE(start != std::string::npos);
+	REQUIRE(end != std::string::npos);
+	const auto recent = html.substr(start, end - start);
+	const auto row    = row_holding(recent, "Extra credit");
+	CHECK(row.find("1 h 20 min") != std::string::npos);
+	CHECK(row.find('%') == std::string::npos);
+	CHECK(row.find("Wed, Nov 25") != std::string::npos);
+	CHECK(recent.find("Extra credit") < recent.find("Needs a sign-out"));
+	// Correct… on the window's row, named for it.
+	CHECK(row.find(R"(id="lettering-7-correct-extra-41")") != std::string::npos);
+
+	// Show all lists it too, and still counts meetings only.
+	const auto all = render(*find_by_id<Wt::WWidget>(root, "lettering-7-all"));
+	CHECK(all.find("Show all 3 meetings") != std::string::npos);
+	CHECK(row_holding(all, "Extra credit").find("1 h 20 min") != std::string::npos);
+
+	// The legend says the running line includes it.
+	CHECK(html.find("Includes extra credit") != std::string::npos);
+}
+
+TEST_CASE("the student's fold shows extra credit too, with no Correct…", "[lettering_card]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	Wt::WContainerWidget       root;
+	auto                       in = input_for(three_meetings(), attendance::card_viewer::student);
+	in.extras                     = one_window();
+	add_test_correct(in);
+	attendance::add_lettering_card(&root, in, "h3");
+	const auto html = render(root);
+	CHECK(text_of(root, "lettering-7-extra") == "Includes 1 h 20 min of extra credit.");
+	CHECK(row_holding(html, "Extra credit").find("1 h 20 min") != std::string::npos);
+	CHECK(html.find("Includes extra credit") != std::string::npos);
+	CHECK(html.find("-correct-") == std::string::npos);
+}
+
+TEST_CASE("with nothing earned there is no extra-credit line or row", "[lettering_card]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	Wt::WContainerWidget       root;
+	auto                       in = input_for(three_meetings(), attendance::card_viewer::coach);
+	// A window the student was not at, and one still to come.
+	in.extras = attendance::extra_results_for(
+	  {attendance::extra_credit{.id = 41, .day = 2026y / November / 25, .start = 15h, .end = 17h},
+	   attendance::extra_credit{.id = 42, .day = 2026y / November / 28, .start = 9h, .end = 12h}},
+	  {}, 2026y / November / 1, {}, noon, chicago());
+	attendance::add_lettering_card(&root, in, "h3");
+	const auto html = render(root);
+	CHECK(find_by_id<Wt::WWidget>(root, "lettering-7-extra") == nullptr);
+	CHECK(html.find("Extra credit") == std::string::npos);
+	CHECK(html.find("Includes extra credit") == std::string::npos);
+	CHECK(text_of(root, "lettering-7-credited") == "1 h");
+}
+
+TEST_CASE("a schedule of extra credit alone keeps No meetings and lists the windows", "[lettering_card]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	Wt::WContainerWidget       root;
+	auto                       in = input_for({}, attendance::card_viewer::coach);
+	in.extras                     = one_window();
+	add_test_correct(in);
+	attendance::add_lettering_card(&root, in, "h3");
+	const auto html = render(root);
+	CHECK(text_of(root, "lettering-7-none").rfind("No meetings from", 0) == 0);
+	CHECK(html.find("Extra credit, newest first") != std::string::npos);
+	const auto row = row_holding(html, "Wed, Nov 25");
+	CHECK(row.find("Extra credit") != std::string::npos);
+	CHECK(row.find("1 h 20 min") != std::string::npos);
+	CHECK(row.find(R"(id="lettering-7-correct-extra-41")") != std::string::npos);
+	CHECK(html.find("lettering-chart") == std::string::npos);
+}
+
+TEST_CASE("the chart's running line takes extra credit in", "[lettering_card]")
+{
+	// Mon 3 h of 3 h, Tue 1 h, Wed absent; with the window's 1 h 20 min on Wed
+	// joining Wed's point: (3 + 1 + 4/3) / 9 = 59%.
+	const auto chart = attendance::build_lettering_chart(five_meetings(), 80, {}, 2026y, one_window());
+	CHECK(chart.bars[2].running == 59);
+	CHECK(chart.includes_extra);
+	CHECK_FALSE(attendance::build_lettering_chart(five_meetings(), 80, {}, 2026y).includes_extra);
 }
