@@ -10,6 +10,7 @@
 #include <chrono>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -74,6 +75,12 @@ namespace tasks
 	{
 		int                      added{0};
 		std::vector<std::string> refusals; // one sentence per checklist whose items stayed pending
+		// The task was archived, deleted or locked for review since it was
+		// drawn: nothing more is written, the panel is read-only, and `lost`
+		// holds the words of the items that went with that ("These items
+		// weren't added: …"), for the save bar to keep in its note.
+		std::optional<checklist_error> closed;
+		std::string                    lost;
 	};
 
 	// A task's checklists on the task page and in the quick look, under the
@@ -130,8 +137,9 @@ namespace tasks
 		// Save changes, after the task's own fields: each checklist's pending
 		// items in one task_db::add_items (its own write, never the task's
 		// version). A checklist written is redrawn without them; one refused
-		// keeps them pending and gives its sentence. Nothing is said here:
-		// the editor says it in the save bar's summary.
+		// keeps them pending and gives its sentence; a task archived, deleted
+		// or locked since turns the panel read-only (`closed`). Nothing is
+		// said here: the editor says it in the save bar's summary.
 		pending_commit commit_pending();
 
 		// test seams: press what a person presses, by item or checklist id
@@ -162,8 +170,8 @@ namespace tasks
 		void set_box_for_test(long long item_id, bool ticked);
 		// A pending item's Remove, by the n of its id (checklist-pending-<n>).
 		void           remove_pending_for_test(int n);
-		bool           menu_outside_armed_for_test() const { return m_menu_outside.armed(); }
-		Wt::JSignal<>& menu_outside_press_for_test() { return m_menu_outside.pressed(); }
+		bool           menu_outside_armed_for_test() const { return m_menu_outside->armed(); }
+		Wt::JSignal<>& menu_outside_press_for_test() { return m_menu_outside->pressed(); }
 		std::string    summary_text() const;
 		std::string    new_item_text_for_test(long long checklist_id) const;
 		// The id the last press focused in place (ui::focus_in_place), or empty.
@@ -272,11 +280,15 @@ namespace tasks
 		long long m_asked{0};
 		// The checklist whose "⋯" menu is open; one at a time.
 		std::optional<long long> m_menu_open;
-		ui::outside_press        m_menu_outside{this, "checklistMenuOutside", "ntChecklistMoreOutside"};
-		checklist_drop_bridge*   m_drop_bridge{nullptr};
-		std::optional<open_edit> m_edit;
-		Wt::Signal<>             m_settled;
-		std::string              m_focus_target;
+		// Its JSignal's owner is a child with no fixed id (see the drop
+		// bridge): a retired quick look's panel, alive beside the new one,
+		// shares the id "task-checklists", and the application keeps the
+		// first signal exposed under "<owner id>.<name>".
+		std::unique_ptr<ui::outside_press> m_menu_outside;
+		checklist_drop_bridge*             m_drop_bridge{nullptr};
+		std::optional<open_edit>           m_edit;
+		Wt::Signal<>                       m_settled;
+		std::string                        m_focus_target;
 		// What a redraw did with an edit's words whose item went, said with
 		// the press's own sentence (status_region's note), then emptied.
 		std::string m_moved_note;
@@ -343,9 +355,9 @@ namespace tasks
 		std::unique_ptr<Wt::WContainerWidget> make_pending_row(block& b, long long checklist_id,
 		                                                       const pending_item& item);
 		void                                  remove_pending(long long checklist_id, int n);
-		// The checklist's pending items dropped because a redraw found it gone
-		// (said with note_deleted_typing) or the panel read-only (said
-		// nothing): answers whether any were dropped.
+		// The checklist's pending items dropped, said by the caller (a redraw
+		// that found it gone says note_deleted_typing; the panel's own Delete
+		// checklist asked about them first): answers whether any were dropped.
 		bool drop_pending(long long checklist_id);
 		void open_edit_on(long long item_id);
 		void cancel_edit();
@@ -426,6 +438,10 @@ namespace tasks
 		// A redraw found a checklist gone whose block held typing (its add
 		// field, or an edit in it): m_moved_note says the text was not added.
 		void note_deleted_typing();
+		// The panel turned read-only while items were pending: their words go
+		// into m_moved_note ("These items weren't added: …"), never silently.
+		void note_lost_pending(const std::vector<std::string>& texts);
+		void add_moved_note(std::string_view sentence);
 		// A press that redrew and has nothing else to say says m_moved_note
 		// now, alone in the note, so it is never left for a later press.
 		void                        say_moved_note();

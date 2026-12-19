@@ -102,7 +102,13 @@ namespace tasks
 		// Focusable by script only: where the focus goes when a checklist is deleted.
 		heading->setAttributeValue("tabindex", "-1");
 		m_heading = heading;
-		m_menu_outside.pressed().connect([this] { close_menu(); });
+
+		auto        owner     = std::make_unique<Wt::WObject>();
+		auto* const owner_ptr = owner.get();
+		addChild(std::move(owner));
+		m_menu_outside =
+		  std::make_unique<ui::outside_press>(owner_ptr, "checklistMenuOutside", "ntChecklistMoreOutside");
+		m_menu_outside->pressed().connect([this] { close_menu(); });
 		m_status.attach(this, "task-checklists-summary");
 		// What a grip does, named by each grip's aria-describedby: with scripts
 		// only, as the grips are, on the task page and in the quick look
@@ -178,9 +184,11 @@ namespace tasks
 			m_inline.reset();
 		}
 		// Pending items go with their checklist (said, as typing is) and with
-		// the panel's editing (read-only now: said by whatever made it so).
+		// the panel's editing: read-only now, their words are kept in the
+		// note, for whatever made it so to say with its own sentence.
 		{
-			bool dropped = false;
+			bool                     dropped = false;
+			std::vector<std::string> lost;
 			for(auto it = m_pending.begin(); it != m_pending.end();)
 			{
 				if(m_editable && !gone(it->first))
@@ -192,9 +200,17 @@ namespace tasks
 				{
 					note_deleted_typing();
 				}
+				else
+				{
+					for(const auto& item: it->second)
+					{
+						lost.push_back(item.text);
+					}
+				}
 				it      = m_pending.erase(it);
 				dropped = true;
 			}
+			note_lost_pending(lost);
 			if(dropped)
 			{
 				m_pending_changed.emit();
@@ -629,13 +645,32 @@ namespace tasks
 		}
 	}
 
-	void checklist_panel::note_deleted_typing()
+	void checklist_panel::add_moved_note(std::string_view sentence)
 	{
-		constexpr std::string_view sentence = "That checklist was deleted elsewhere; your text was not added.";
 		if(m_moved_note.find(sentence) == std::string::npos)
 		{
 			m_moved_note = m_moved_note.empty() ? std::string{sentence} : m_moved_note + " " + std::string{sentence};
 		}
+	}
+
+	void checklist_panel::note_deleted_typing()
+	{
+		add_moved_note("That checklist was deleted elsewhere; your text was not added.");
+	}
+
+	void checklist_panel::note_lost_pending(const std::vector<std::string>& texts)
+	{
+		if(texts.empty())
+		{
+			return;
+		}
+		std::vector<std::string> shown;
+		for(const auto& t: texts)
+		{
+			shown.push_back(quoted(t));
+		}
+		add_moved_note((texts.size() == 1 ? "This item wasn't added: " : "These items weren't added: ") +
+		               text::join(shown, ", ") + ".");
 	}
 
 	void checklist_panel::say_moved_note()
@@ -698,7 +733,7 @@ namespace tasks
 			m_editable = false;
 			m_edit.reset();
 			draw_list();
-			m_status.report(no_longer_permitted);
+			m_status.report(no_longer_permitted, std::exchange(m_moved_note, {}));
 			m_settled.emit();
 			return false;
 		}
@@ -866,9 +901,14 @@ namespace tasks
 			return;
 		}
 		focus(checklist_id_of(checklist_id, "-new"));
-		m_status.announce(added == 1 ? std::string{"Added. Save changes to keep it."}
-		                             : "Added " + std::to_string(added) + " items. Save changes to keep them.",
-		                  std::exchange(m_moved_note, {}));
+		// The instruction is a note, kept in place (as are the "Not saved"
+		// pill and the save bar's words), never only in the toast.
+		std::string note = added == 1 ? "Save changes to keep it." : "Save changes to keep them.";
+		if(!m_moved_note.empty())
+		{
+			note += " " + std::exchange(m_moved_note, {});
+		}
+		m_status.announce(added == 1 ? std::string{"Added."} : "Added " + std::to_string(added) + " items.", note);
 		m_pending_changed.emit();
 		m_settled.emit();
 	}
@@ -884,6 +924,8 @@ namespace tasks
 		// so a drag (checklist.js) never counts it.
 		li->setStyleClass("checklist-item checklist-item-pending-row");
 		ui::add_text(li.get(), item.text, "checklist-item-text")->setId(id + "-text");
+		// Read as "Spare bolts, Not saved", never run together.
+		ui::add_text(li.get(), ", ", "visually-hidden");
 		ui::add_text(li.get(), "Not saved", "state-pill state-pill-draft checklist-item-pending");
 		auto* const actions = li->addNew<Wt::WContainerWidget>();
 		actions->setStyleClass("checklist-item-actions");
@@ -1065,10 +1107,31 @@ namespace tasks
 				out.refusals.push_back(checklist_refusal(checklist_error::too_many_items, room));
 				break;
 			}
+			case checklist_error::archived:
+			case checklist_error::review_locked:
+			case checklist_error::not_found:
+				// The task itself is closed to edits: nothing more can be
+				// written, so the panel turns read-only as refused() turns it,
+				// and every pending item's words go to `lost`.
+				out.closed = result.error();
+				break;
 			default:
 				out.refusals.push_back(checklist_refusal(result.error()));
 				break;
 			}
+			if(out.closed)
+			{
+				break;
+			}
+		}
+		if(out.closed)
+		{
+			m_editable = false;
+			m_edit.reset();
+			draw_list(); // drops the pending items, emitting pending_changed
+			out.lost = std::exchange(m_moved_note, {});
+			out.refusals.clear();
+			return out;
 		}
 		if(changed)
 		{
@@ -1844,6 +1907,10 @@ namespace tasks
 		m_add_text.clear();
 		m_add_field = nullptr;
 		draw_list();
+		// Pending items' words, when any were dropped (note_lost_pending):
+		// kept in place where they can be copied, though a tick says nothing
+		// else.
+		say_moved_note();
 		if(lost)
 		{
 			ui::focus_in_place_if_lost({focused, "task-checklists-heading"});
@@ -2118,13 +2185,13 @@ namespace tasks
 		}
 		found->second.menu->show();
 		found->second.more->setAttributeValue("aria-expanded", "true");
-		m_menu_outside.arm(*found->second.more_wrap, true); // Tab out of it closes it too
+		m_menu_outside->arm(*found->second.more_wrap, true); // Tab out of it closes it too
 		m_menu_open = checklist_id;
 	}
 
 	void checklist_panel::close_menu()
 	{
-		m_menu_outside.disarm();
+		m_menu_outside->disarm();
 		if(!m_menu_open)
 		{
 			return;
@@ -2388,11 +2455,19 @@ namespace tasks
 			  .on_confirm   = [this, checklist_id](const std::string&) { uncheck_all(checklist_id); },
 			};
 		}
-		const auto  count       = c.items.size();
-		std::string explanation = count == 0 ? std::string{"It holds no items."}
+		const auto  count   = c.items.size();
+		const auto  pending = m_pending.contains(checklist_id) ? m_pending.at(checklist_id).size() : std::size_t{0};
+		std::string explanation = count == 0 ? (pending == 0 ? std::string{"It holds no items."} : std::string{})
 		                          : count == 1
 		                            ? std::string{"It holds 1 item. It is deleted with it."}
 		                            : "It holds " + std::to_string(count) + " items. They are deleted with it.";
+		if(pending > 0)
+		{
+			explanation +=
+			  (explanation.empty() ? "" : " ") +
+			  (pending == 1 ? std::string{"It holds 1 item not saved yet, which goes with it."}
+			                : "It holds " + std::to_string(pending) + " items not saved yet, which go with it.");
+		}
 		return ui::confirmation{
 		  .question     = "Delete the checklist " + c.name + "?",
 		  .explanation  = std::move(explanation),
@@ -2546,6 +2621,9 @@ namespace tasks
 			m_edit.reset();
 		}
 		forget_posted(checklist_id);
+		// Its pending items go with it, as the question said: never "deleted
+		// elsewhere".
+		drop_pending(checklist_id);
 		// Its add field's typing goes with it, as the question said.
 		if(const auto own = m_blocks.find(checklist_id); own != m_blocks.end() && own->second.add_field != nullptr)
 		{

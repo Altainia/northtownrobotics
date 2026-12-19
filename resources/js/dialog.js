@@ -560,6 +560,14 @@
       bind(dialog);
       dialog.ntrDirty = true;
     },
+    // dirtyFrom withdrawn (the choice it marked for is undone): the popup
+    // is judged by its fields again, their baselines kept.
+    undirtyFrom: function (id) {
+      var element = document.getElementById(id);
+      var dialog = element && element.closest ? element.closest('dialog') : null;
+      if (!dialog || !dialog.open) return;
+      dialog.ntrDirty = false;
+    },
     // The ids of the open popups holding work, space-separated, for the
     // live tick (northtown_app's ntrLiveTick): a screen updating in place
     // waits while one of its own popups holds typing.

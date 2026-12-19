@@ -416,6 +416,10 @@ namespace tasks
 		// a confirmation popup to ask in).
 		Wt::WText*       m_unsaved{nullptr};
 		Wt::WPushButton* m_revert{nullptr};
+		// The form holds a server mark for something the browser cannot compare
+		// (a stale save's adopted row): kept when the pending checklist items'
+		// mark is withdrawn. Cleared by every clean.
+		bool m_marked_for_fields{false};
 
 		// Tears down m_body and builds the page again from the task as it
 		// stands NOW. Called by the constructor and after a successful

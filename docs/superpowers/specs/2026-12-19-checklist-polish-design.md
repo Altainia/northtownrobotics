@@ -19,6 +19,8 @@ The partner tried checklists in the task popup:
      - a visible "Not saved" tag (`checklist-item-pending`);
      - no box, no Edit, no moves;
      - Remove (`#checklist-pending-<n>-remove`), which discards it.
+   - The add says "Added." (or "Added N items.") as a toast, and keeps "Save changes to keep it." (or "… keep them.")
+     in the checklists' note, since an instruction is never only a toast.
    - It is written by the task's **Save changes**, with the task's other edits.
    - Pending items make the task form dirty (`ui::mark_changed`), so:
      - Save is enabled;
@@ -26,7 +28,9 @@ The partner tried checklists in the task popup:
        item.";
      - leaving the page asks first;
      - closing the quick look asks "Discard what you've entered?" (`has_unsaved_work`);
-     - **Revert changes…** discards them too.
+     - **Revert changes…** discards them too; its question says "The checklist items you added are removed." (or,
+       with fields changed too, "The fields go back to what was last saved, what you typed in them is lost, and the
+       checklist items you added are removed.").
    - A multi-line paste is one pending item per line, under the same all-or-nothing limits as today. Those limits are
      counted against the stored items plus the pending ones, and checked again at Save.
    - **Everything else stays immediate:** ticking, editing, deleting and moving an item, and adding, renaming, moving,
@@ -40,8 +44,17 @@ The partner tried checklists in the task popup:
    - An add the store refuses keeps those items pending and says why in the save bar's summary:
      - the checklist was deleted elsewhere: "These items weren't added: the checklist “<name>” was deleted.";
      - the limit is reached: the limit sentence of today.
-   - A Save with only pending items writes only them, saying "Saved." as now.
-   - **Live ticks** redraw a checklist around its pending items and never drop them.
+   - When the fields were saved and some items were refused, the toast says "Saved the task's fields." beside the
+     summary's refusal.
+   - A Save with only pending items writes only them, saying "Saved." as now. If the task was archived, deleted or
+     locked for review since the form loaded, the checklists turn read-only and the summary says the fields' own
+     sentence ("This task was not saved: it has been archived, …").
+   - **Live ticks** redraw a checklist around its pending items and never drop them while the checklists can be
+     edited. Whenever the checklists turn read-only (archived, or `edit_details` lost, at a tick or a press), the items
+     go, but never silently: their words are kept in the note, "These items weren't added: “a”, “b”." (one item: "This
+     item wasn't added: “a”."), to copy.
+   - Deleting a checklist that holds pending items asks about them too ("It holds 2 items not saved yet, which go with
+     it.") and drops them with it, saying nothing about a deletion elsewhere.
    - **Without JavaScript**, pending items are held by the screen until "Save changes" posts. This is the same post the
      task form makes, and every press carries the form, so a pending item survives other presses on the page. A
      navigation away loses it, as any unsaved field is lost without scripts.

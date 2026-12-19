@@ -175,4 +175,13 @@ namespace ui
 	{
 		detail::send_dirty_call("mark", form_id);
 	}
+
+	// mark_changed withdrawn, when what it marked for is gone (the task
+	// page's pending checklist items, all removed): the form is judged by its
+	// fields again, their baselines kept, so a field still typed keeps it
+	// dirty and none leaves it clean. Never in place of a clean after a save.
+	inline void unmark_changed(const std::string& form_id)
+	{
+		detail::send_dirty_call("unmark", form_id);
+	}
 } // namespace ui
