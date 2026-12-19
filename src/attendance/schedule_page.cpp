@@ -14,7 +14,9 @@
 #include <format>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <optional>
+#include <tuple>
 #include <utility>
 
 #include "attendance/lettering.hpp"
@@ -55,6 +57,10 @@ namespace attendance
 		constexpr std::string_view pattern_title      = "Add meetings from a pattern";
 		constexpr std::string_view meeting_new_title  = "Add one meeting";
 		constexpr std::string_view meeting_edit_title = "Edit meeting";
+		constexpr std::string_view extra_form_id      = "attendance-extra-form";
+		constexpr std::string_view extra_remove_id    = "attendance-extra-remove";
+		constexpr std::string_view extra_new_title    = "Add extra credit";
+		constexpr std::string_view extra_edit_title   = "Edit extra credit";
 		constexpr std::string_view meetings_heading   = "attendance-meetings-heading";
 		constexpr std::string_view enter_a_time       = "Enter a time.";
 
@@ -142,6 +148,54 @@ namespace attendance
 			edit->setAttributeValue("type", type);
 			edit->setValueText(Wt::WString::fromUTF8(value));
 			return add_form_field(parent, id, label, std::move(edit), false);
+		}
+
+		// A date and two times, as a meeting's form and a window's both ask:
+		// "<prefix>-date", "-start" and "-end", holding what was typed.
+		void add_day_and_times(Wt::WContainerWidget* holder, const std::string& prefix, const std::string& date,
+		                       const std::string& start, const std::string& end, form_field& date_field,
+		                       form_field& start_field, form_field& end_field)
+		{
+			date_field  = add_typed_field(holder, prefix + "-date", "Date", "date", date);
+			start_field = add_typed_field(holder, prefix + "-start", "Starts at", "time", start);
+			end_field   = add_typed_field(holder, prefix + "-end", "Ends at", "time", end);
+		}
+
+		struct day_and_times
+		{
+			year_month_day       day{};
+			std::chrono::minutes start{0}, end{0};
+		};
+
+		// Those fields read, each cleared first and refused on itself when it
+		// does not read; nullopt after any refusal.
+		std::optional<day_and_times> read_day_and_times(const form_field& date, const form_field& start,
+		                                                const form_field& end, first_refusal& refused)
+		{
+			for(const auto* const field: {&date, &start, &end})
+			{
+				clear_field_error(*field);
+			}
+			const auto day   = parse_iso_day(date.control->valueText().toUTF8());
+			const auto from  = minutes_from(start.control->valueText().toUTF8());
+			const auto until = minutes_from(end.control->valueText().toUTF8());
+			if(!day)
+			{
+				refused.on(date, schedule_refusal(schedule_error::bad_date));
+			}
+			if(!from)
+			{
+				refused.on(start, std::string{enter_a_time});
+			}
+			if(!until)
+			{
+				refused.on(end, std::string{enter_a_time});
+			}
+			if(!day || !from || !until)
+			{
+				return std::nullopt;
+			}
+			return day_and_times{.day = *day, .start = *from, .end = *until};
 		}
 
 		// "It runs 3:00 pm – 6:00 pm.", after the overlap's sentence.
@@ -295,6 +349,19 @@ namespace attendance
 				}
 			}
 		}
+		if(m == mode::extra)
+		{
+			for(const auto& found: m_db.extra_credit_of(m_id))
+			{
+				if(found.id == item)
+				{
+					m_extra = extra_draft{.extra_id = found.id,
+					                      .date     = iso_day(found.day),
+					                      .start    = hh_mm(found.start),
+					                      .end      = hh_mm(found.end)};
+				}
+			}
+		}
 		// Built once with the screen, whether or not this page runs scripts
 		// yet (a page load upgrades to Ajax after its first response): a
 		// <dialog> is not a tag Wt can create in an Ajax update.
@@ -374,6 +441,27 @@ namespace attendance
 			}
 			return;
 		}
+		if(m_mode == mode::extra_new || m_mode == mode::extra)
+		{
+			add_heading(host, "h3", m_mode == mode::extra_new ? extra_new_title : extra_edit_title)
+			  ->setId("attendance-extra-form-heading");
+			if(!m_controls)
+			{
+				return;
+			}
+			if(m_mode == mode::extra)
+			{
+				// Removed since: the summary says so, and there is nothing to
+				// edit (as a meeting's page does).
+				const auto windows = m_db.extra_credit_of(m_id);
+				if(std::ranges::find(windows, m_extra.extra_id, &extra_credit::id) == windows.end())
+				{
+					return;
+				}
+			}
+			draw_extra_form(host->addNew<Wt::WContainerWidget>());
+			return;
+		}
 		if(!in_popup())
 		{
 			const auto title = m_mode == mode::pattern       ? pattern_title
@@ -438,15 +526,22 @@ namespace attendance
 	{
 		std::string out      = "Needs " + std::to_string(s.threshold) + "% of scheduled time · ";
 		const auto  meetings = m_db.meetings_of(s.id);
+		// ", 2 extra-credit windows" after either ending; a window moves
+		// neither end of the span, which is the meetings' alone.
+		const auto  windows = m_db.extra_credit_of(s.id).size();
+		std::string extra;
+		if(windows > 0)
+		{
+			extra = ", " + count_of(windows, "extra-credit window", "extra-credit windows");
+		}
 		if(meetings.empty())
 		{
-			return out + "No meetings yet";
+			return out + "No meetings yet" + extra;
 		}
 		const auto first = display::short_date(meetings.front().day, m_deps.formats, true);
 		const auto last  = display::short_date(meetings.back().day, m_deps.formats, true);
 		out += first == last ? first : first + " to " + last;
-		const auto count = meetings.size();
-		return out + " · " + std::to_string(count) + (count == 1 ? " meeting" : " meetings");
+		return out + " · " + count_of(meetings.size(), "meeting", "meetings") + extra;
 	}
 
 	void schedule_page::draw_actions(Wt::WContainerWidget* host, const schedule_entry& s)
@@ -741,6 +836,7 @@ namespace attendance
 	{
 		m_pattern_open      = nullptr;
 		m_meeting_new_open  = nullptr;
+		m_extra_new_open    = nullptr;
 		auto* const section = host->addNew<Wt::WContainerWidget>();
 		section->setHtmlTagName("section");
 		section->setId("attendance-meetings");
@@ -777,47 +873,66 @@ namespace attendance
 			opener(
 			  "Add one meeting…", "attendance-meeting-new-open", meeting_new_path(m_id), [this] { open_meeting(0); },
 			  m_meeting_new_open);
+			opener(
+			  "Add extra credit…", "attendance-extra-new-open", extra_new_path(m_id), [this] { open_extra(0); },
+			  m_extra_new_open);
 		}
 
 		const auto meetings = m_db.meetings_of(m_id);
+		const auto windows  = m_db.extra_credit_of(m_id);
 		if(meetings.empty())
 		{
 			add_paragraph(section, "There are no meetings yet.")->setId("attendance-meetings-empty");
-			return;
 		}
 		const auto* const zone = *team_zone();
 		const auto        now  = today();
-		// meetings_of is by day: each month's meetings are together.
-		std::vector<meeting> month;
+		// Each month holding a meeting or a window, in order; both lists are
+		// by day, so each month's share stays in order.
+		std::map<std::chrono::year_month, std::pair<std::vector<meeting>, std::vector<extra_credit>>> months;
 		for(const auto& m: meetings)
 		{
-			if(!month.empty() &&
-			   (month.front().day.year() != m.day.year() || month.front().day.month() != m.day.month()))
-			{
-				draw_month(section, month, zone, now);
-				month.clear();
-			}
-			month.push_back(m);
+			months[m.day.year() / m.day.month()].first.push_back(m);
 		}
-		draw_month(section, month, zone, now);
+		for(const auto& w: windows)
+		{
+			months[w.day.year() / w.day.month()].second.push_back(w);
+		}
+		for(const auto& [ym, month]: months)
+		{
+			draw_month(section, month.first, month.second, zone, now);
+		}
 	}
 
 	void schedule_page::draw_month(Wt::WContainerWidget* section, const std::vector<meeting>& month,
-	                               const time_zone* zone, year_month_day today)
+	                               const std::vector<extra_credit>& windows, const time_zone* zone,
+	                               year_month_day today)
 	{
-		const auto first     = month.front().day;
+		const auto first     = month.empty() ? windows.front().day : month.front().day;
 		const auto this_year = today.year();
 		const auto ym        = first.year() / first.month();
 		const auto name = display::month_name(first.month()) + " " + std::to_string(static_cast<int>(first.year()));
 		// A fold (goal 5): today's month open, and the next when the coming
-		// week reaches into it; a month whose meeting's Remove is asked in
-		// place (without JavaScript) open too, so the question's row shows.
+		// week reaches into it; a month whose meeting's or window's Remove is
+		// asked in place (without JavaScript) open too, so the question's row
+		// shows.
 		const auto fold_id = month_id(ym) + "-fold";
-		const bool asked   = std::ranges::any_of(month, [this](const meeting& m) { return m.id == m_asking_remove; });
-		const bool open    = asked || fold_open(fold_id, month_drawn_open(ym, today));
+		const bool asked =
+		  std::ranges::any_of(month, [this](const meeting& m) { return m.id == m_asking_remove; }) ||
+		  std::ranges::any_of(windows, [this](const extra_credit& w) { return w.id == m_asking_extra_remove; });
+		const bool open = asked || fold_open(fold_id, month_drawn_open(ym, today));
 		m_drawn_folds.insert(fold_id);
+		// " (8 meetings, 1 extra credit)", each kind only when there is one.
+		std::vector<std::string> counts;
+		if(!month.empty())
+		{
+			counts.push_back(count_of(month.size(), "meeting", "meetings"));
+		}
+		if(!windows.empty())
+		{
+			counts.push_back(count_of(windows.size(), "extra credit", "extra credits"));
+		}
 		auto* const fold = ui::add_disclosure(section, fold_id, std::string{fold_style}, name, open,
-		                                      " (" + count_of(month.size(), "meeting", "meetings") + ")");
+		                                      " (" + text::join(counts, ", ") + ")");
 		mark_fold(fold, open);
 		auto* const title = ui::disclosure_summary(fold);
 		title->setHtmlTagName("h4");
@@ -843,12 +958,7 @@ namespace attendance
 			ui::add_text(cell, "Today — no meeting");
 			today_said = true;
 		};
-		for(const auto& m: month)
-		{
-			if(!today_said && m.day > today)
-			{
-				say_today();
-			}
+		const auto draw_meeting_row = [&](const meeting& m) {
 			const auto  mid = std::to_string(m.id);
 			auto* const tr  = add_row(rows);
 			tr->setId("attendance-meeting-" + mid);
@@ -869,7 +979,7 @@ namespace attendance
 			auto* const actions = ui::add_data_cell(tr, "attendance-meeting-actions");
 			if(!m_controls)
 			{
-				continue;
+				return;
 			}
 			const auto  on   = "the meeting on " + display::short_date(m.day, m_deps.formats, true);
 			auto* const edit = actions->addNew<ui::scripted_slot>(
@@ -894,6 +1004,28 @@ namespace attendance
 			{
 				asking = &m;
 			}
+		};
+		// By day, then start; a meeting before a window starting with it.
+		auto next_meeting = month.begin();
+		auto next_window  = windows.begin();
+		while(next_meeting != month.end() || next_window != windows.end())
+		{
+			const bool meeting_next = next_window == windows.end() ||
+			                          (next_meeting != month.end() && std::tie(next_meeting->day, next_meeting->start) <=
+			                                                            std::tie(next_window->day, next_window->start));
+			const auto day = meeting_next ? next_meeting->day : next_window->day;
+			if(!today_said && day > today)
+			{
+				say_today();
+			}
+			if(meeting_next)
+			{
+				draw_meeting_row(*next_meeting++);
+			}
+			else
+			{
+				draw_extra_row(rows, *next_window++, month, zone, today);
+			}
 		}
 		if(!today_said)
 		{
@@ -912,6 +1044,72 @@ namespace attendance
 			};
 			ui::add_inline_confirmation(section, std::move(question), ui::inline_focus::safe);
 		}
+		if(m_controls &&
+		   std::ranges::any_of(windows, [this](const extra_credit& w) { return w.id == m_asking_extra_remove; }))
+		{
+			auto question      = remove_extra_question(m_asking_extra_remove);
+			question.on_cancel = [this, id = m_asking_extra_remove] {
+				m_asking_extra_remove = 0;
+				rebuild();
+				if(auto* const remove = findById("attendance-extra-" + std::to_string(id) + "-remove"))
+				{
+					remove->setAttributeValue("autofocus", "autofocus");
+				}
+			};
+			ui::add_inline_confirmation(section, std::move(question), ui::inline_focus::safe);
+		}
+	}
+
+	void schedule_page::draw_extra_row(Wt::WContainerWidget* rows, const extra_credit& w,
+	                                   const std::vector<meeting>& month, const time_zone* zone,
+	                                   year_month_day today)
+	{
+		const auto  eid  = std::to_string(w.id);
+		auto* const tr   = add_row(rows);
+		auto* const when = ui::add_data_cell(tr);
+		tr->setId("attendance-extra-" + eid);
+		if(w.day == today)
+		{
+			tr->setStyleClass("attendance-meeting-today");
+			ui::add_text(when, "Today", "attendance-today-tag");
+			ui::add_text(when, ", ", "visually-hidden");
+		}
+		ui::add_text(when, display::event_when(span_of(w), m_deps.formats, today.year()));
+		ui::add_text(when, ", ", "visually-hidden");
+		ui::add_text(when, "Extra credit", "state-pill state-pill-off attendance-extra-tag");
+		// Meetings added since may cover it (the month holds every meeting of
+		// its day): it stays, and adds nothing.
+		if(all_inside_meetings(w, month))
+		{
+			ui::add_text(when, ", ", "visually-hidden");
+			ui::add_text(when, "Inside a meeting: adds nothing", "attendance-extra-note");
+		}
+		const auto window = window_of(w, zone);
+		add_cell(tr, format_hours(std::chrono::duration_cast<std::chrono::seconds>(window.end - window.start)));
+		auto* const actions = ui::add_data_cell(tr, "attendance-meeting-actions");
+		if(!m_controls)
+		{
+			return;
+		}
+		const auto  on   = "the extra credit on " + display::short_date(w.day, m_deps.formats, true);
+		auto* const edit = actions->addNew<ui::scripted_slot>(
+		  [this, eid, on, id = w.id](Wt::WContainerWidget* holder) {
+			  auto* const button = ui::add_button(holder, "Edit", ui::button_kind::secondary,
+			                                      "attendance-extra-" + eid + "-edit", ui::button_size::small);
+			  ui::set_button_label(button, "Edit", on);
+			  button->clicked().connect([this, id] { open_extra(id); });
+		  },
+		  [this, eid, on, id = w.id](Wt::WContainerWidget* holder) {
+			  auto* const link = holder->addNew<Wt::WAnchor>(ui::page_link(extra_path(m_id, id)));
+			  link->setId("attendance-extra-" + eid + "-edit");
+			  ui::set_link_label(link, "Edit", on);
+			  ui::style_as_button(link, ui::button_kind::secondary, ui::button_size::small);
+		  });
+		edit->setInline(true);
+		auto* const remove = ui::add_button(actions, "Remove", ui::button_kind::destructive,
+		                                    "attendance-extra-" + eid + "-remove", ui::button_size::small);
+		ui::set_button_label(remove, "Remove", on);
+		remove->clicked().connect([this, id = w.id] { remove_extra_pressed(id); });
 	}
 
 	Wt::WContainerWidget* schedule_page::refill_popup()
@@ -1264,9 +1462,8 @@ namespace attendance
 	void schedule_page::draw_meeting_form(Wt::WContainerWidget* holder)
 	{
 		auto& f = m_meeting_fields;
-		f.date  = add_typed_field(holder, "attendance-meeting-date", "Date", "date", m_meeting.date);
-		f.start = add_typed_field(holder, "attendance-meeting-start", "Starts at", "time", m_meeting.start);
-		f.end   = add_typed_field(holder, "attendance-meeting-end", "Ends at", "time", m_meeting.end);
+		add_day_and_times(holder, "attendance-meeting", m_meeting.date, m_meeting.start, m_meeting.end, f.date,
+		                  f.start, f.end);
 		auto* const actions = ui::add_form_actions(holder);
 		add_cancel(actions, in_popup(), schedule_dates_path(m_id));
 		auto* const save =
@@ -1339,33 +1536,15 @@ namespace attendance
 			return;
 		}
 		capture_meeting();
-		auto& f = m_meeting_fields;
-		for(const auto* const field: {&f.date, &f.start, &f.end})
-		{
-			clear_field_error(*field);
-		}
-		const auto    day   = parse_iso_day(m_meeting.date);
-		const auto    start = minutes_from(m_meeting.start);
-		const auto    end   = minutes_from(m_meeting.end);
+		auto&         f = m_meeting_fields;
 		first_refusal refused;
-		if(!day)
-		{
-			refused.on(f.date, schedule_refusal(schedule_error::bad_date));
-		}
-		if(!start)
-		{
-			refused.on(f.start, std::string{enter_a_time});
-		}
-		if(!end)
-		{
-			refused.on(f.end, std::string{enter_a_time});
-		}
-		if(!refused.sentence.empty())
+		const auto    read = read_day_and_times(f.date, f.start, f.end, refused);
+		if(!read)
 		{
 			report_form(refused.sentence);
 			return;
 		}
-		const meeting m{.id = m_meeting.meeting_id, .day = *day, .start = *start, .end = *end};
+		const meeting m{.id = m_meeting.meeting_id, .day = read->day, .start = read->start, .end = read->end};
 		if(meeting_refusal(m).has_value())
 		{
 			refused.on(f.end, schedule_refusal(schedule_error::bad_times));
@@ -1543,6 +1722,249 @@ namespace attendance
 		close_toward_summary(dialog);
 		rebuild();
 		report(schedule_refusal(schedule_error::meeting_gone));
+	}
+
+	// ---- Extra credit ------------------------------------------------------
+
+	void schedule_page::draw_extra_form(Wt::WContainerWidget* holder)
+	{
+		auto& f = m_extra_fields;
+		add_day_and_times(holder, "attendance-extra", m_extra.date, m_extra.start, m_extra.end, f.date, f.start,
+		                  f.end);
+		auto* const actions = ui::add_form_actions(holder);
+		add_cancel(actions, in_popup(), schedule_dates_path(m_id));
+		auto* const save = ui::add_button(actions, "Save", ui::button_kind::primary, "attendance-extra-save");
+		if(m_extra.extra_id != 0)
+		{
+			// A window's edit: Save while something differs from the window
+			// as it was opened, as a meeting's. A new one has nothing to
+			// compare.
+			ui::track_dirty(holder, std::string{extra_form_id});
+			ui::follow_dirty(save, std::string{extra_form_id}, "Save", "attendance-extra-date");
+		}
+		save->clicked().connect([this] { save_extra(); });
+	}
+
+	void schedule_page::capture_extra()
+	{
+		if(m_extra_fields.date.control == nullptr)
+		{
+			return;
+		}
+		m_extra.date  = text_of(m_extra_fields.date);
+		m_extra.start = text_of(m_extra_fields.start);
+		m_extra.end   = text_of(m_extra_fields.end);
+	}
+
+	void schedule_page::fill_extra_for_test(std::string date, std::string start, std::string end)
+	{
+		m_extra_fields.date.control->setValueText(Wt::WString::fromUTF8(date));
+		m_extra_fields.start.control->setValueText(Wt::WString::fromUTF8(start));
+		m_extra_fields.end.control->setValueText(Wt::WString::fromUTF8(end));
+	}
+
+	void schedule_page::open_extra(long long eid)
+	{
+		if(!may_write(nullptr))
+		{
+			return;
+		}
+		if(!m_db.find(m_id).has_value())
+		{
+			schedule_gone(nullptr);
+			return;
+		}
+		m_extra = extra_draft{};
+		if(eid != 0)
+		{
+			const auto windows = m_db.extra_credit_of(m_id);
+			const auto found   = std::ranges::find(windows, eid, &extra_credit::id);
+			if(found == windows.end())
+			{
+				extra_gone(nullptr);
+				return;
+			}
+			m_extra = extra_draft{
+			  .extra_id = eid, .date = iso_day(found->day), .start = hh_mm(found->start), .end = hh_mm(found->end)};
+		}
+		m_dialog->set_title(std::string{eid == 0 ? extra_new_title : extra_edit_title});
+		draw_extra_form(refill_popup());
+		m_dialog->open();
+		m_extra_fields.date.control->setFocus();
+	}
+
+	void schedule_page::save_extra()
+	{
+		auto* const dialog = in_popup() ? m_dialog : nullptr;
+		if(!may_write(dialog))
+		{
+			return;
+		}
+		capture_extra();
+		auto&         f = m_extra_fields;
+		first_refusal refused;
+		const auto    read = read_day_and_times(f.date, f.start, f.end, refused);
+		if(!read)
+		{
+			report_form(refused.sentence);
+			return;
+		}
+		const extra_credit w{.id = m_extra.extra_id, .day = read->day, .start = read->start, .end = read->end};
+		if(meeting_refusal(meeting{.id = w.id, .day = w.day, .start = w.start, .end = w.end}).has_value())
+		{
+			refused.on(f.end, schedule_refusal(schedule_error::window_bad_times));
+			report_form(refused.sentence);
+			return;
+		}
+		if(w.id != 0)
+		{
+			const auto windows = m_db.extra_credit_of(m_id);
+			if(std::ranges::find(windows, w.id, &extra_credit::id) == windows.end())
+			{
+				extra_gone(dialog);
+				return;
+			}
+		}
+
+		// The store checks the rest under its lock (the spring gap, the
+		// meetings covering it, the limit), and a window removed meanwhile.
+		const auto written =
+		  w.id == 0 ? m_db.add_extra_credit(m_id, w).transform([](long long) {}) : m_db.update_extra_credit(m_id, w);
+		if(!written)
+		{
+			switch(written.error())
+			{
+			case schedule_error::not_found:
+				schedule_gone(dialog);
+				return;
+			case schedule_error::window_gone:
+				extra_gone(dialog);
+				return;
+			case schedule_error::bad_date:
+				refused.on(f.date, schedule_refusal(schedule_error::bad_date));
+				break;
+			case schedule_error::window_bad_times:
+				refused.on(f.end, schedule_refusal(schedule_error::window_bad_times));
+				break;
+			case schedule_error::all_in_meetings:
+				refused.on(f.start, schedule_refusal(schedule_error::all_in_meetings));
+				break;
+			default:
+				refused.sentence = schedule_refusal(written.error());
+				break;
+			}
+			report_form(refused.sentence);
+			return;
+		}
+
+		const auto text = w.id == 0 ? std::string{"Added the extra-credit window."} : std::string{"Saved."};
+		const auto focus_id =
+		  w.id == 0 ? std::string{"attendance-extra-new-open"} : "attendance-extra-" + std::to_string(w.id) + "-edit";
+		if(!in_popup())
+		{
+			go_to(schedule_dates_path(m_id), text, focus_id, nullptr);
+			return;
+		}
+		rebuild();
+		if(auto* const target = findById(focus_id))
+		{
+			m_dialog->return_focus_to(*target);
+		}
+		m_dialog->close();
+		announce(text);
+	}
+
+	ui::confirmation schedule_page::remove_extra_question(long long eid)
+	{
+		return ui::confirmation{.question     = "Remove this extra-credit window?",
+		                        .explanation  = "Students lose the credit it gave them.",
+		                        .safe_label   = "Keep it",
+		                        .action_label = "Remove",
+		                        .action_kind  = ui::button_kind::destructive,
+		                        .id           = std::string{extra_remove_id},
+		                        .must_type    = std::nullopt,
+		                        .on_confirm   = [this, eid](const std::string&) { remove_extra_confirmed(eid); },
+		                        .on_cancel    = {},
+		                        .details      = {}};
+	}
+
+	void schedule_page::remove_extra_pressed(long long eid)
+	{
+		if(!may_write(nullptr))
+		{
+			return;
+		}
+		const auto windows = m_db.extra_credit_of(m_id);
+		if(std::ranges::find(windows, eid, &extra_credit::id) == windows.end())
+		{
+			if(!m_db.find(m_id).has_value())
+			{
+				schedule_gone(nullptr);
+			}
+			else
+			{
+				extra_gone(nullptr);
+			}
+			return;
+		}
+		auto* const opener = findById("attendance-extra-" + std::to_string(eid) + "-remove");
+		if(!schedules_scripted() || opener == nullptr)
+		{
+			m_asking_extra_remove = eid;
+			rebuild();
+			return;
+		}
+		m_confirm->ask(remove_extra_question(eid), *opener);
+	}
+
+	void schedule_page::remove_extra_confirmed(long long eid)
+	{
+		m_asking_extra_remove = 0;
+		// Where the focus goes once the row has gone: the month's next
+		// window's Edit, else the section's heading; the summary when a
+		// refusal shows.
+		const auto focus_on = [this](const std::string& id) { focus_after_question(id, meetings_heading); };
+		if(!may_write(nullptr))
+		{
+			focus_on({});
+			return;
+		}
+		const auto  windows = m_db.extra_credit_of(m_id);
+		std::string next;
+		if(const auto at = std::ranges::find(windows, eid, &extra_credit::id); at != windows.end())
+		{
+			const auto following = std::next(at);
+			if(following != windows.end() && following->day.year() == at->day.year() &&
+			   following->day.month() == at->day.month())
+			{
+				next = "attendance-extra-" + std::to_string(following->id) + "-edit";
+			}
+		}
+		const auto removed = m_db.remove_extra_credit(m_id, eid);
+		if(!removed)
+		{
+			if(removed.error() == schedule_error::not_found)
+			{
+				schedule_gone(nullptr);
+			}
+			else
+			{
+				rebuild();
+				report(schedule_refusal(removed.error()));
+			}
+			focus_on({});
+			return;
+		}
+		rebuild();
+		announce("Removed the extra-credit window.");
+		focus_on(next);
+	}
+
+	void schedule_page::extra_gone(ui::modal_dialog* dialog)
+	{
+		close_toward_summary(dialog);
+		rebuild();
+		report(schedule_refusal(schedule_error::window_gone));
 	}
 
 	// ---- Students ----------------------------------------------------------

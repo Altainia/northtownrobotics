@@ -38,6 +38,8 @@
 //   /attendance/schedules/<id>/meetings/new           Add meeting (no JS)
 //   /attendance/schedules/<id>/meetings/pattern       Add meetings by pattern
 //   /attendance/schedules/<id>/meetings/<mid>         one meeting (no JS)
+//   /attendance/schedules/<id>/extra/new              Add extra credit (no JS)
+//   /attendance/schedules/<id>/extra/<eid>            one extra-credit window (no JS)
 //   /attendance/schedules/<id>/students/assign        Assign students (no JS)
 //   /attendance/schedules/<id>/students/<uid>         one assignment (no JS)
 // Nothing is mounted under /attendance/schedules/, so the bare
@@ -109,11 +111,13 @@ namespace attendance
 			meeting_new,
 			pattern,
 			meeting,
+			extra_new,
+			extra,
 			assign,
 			student,
 		};
 		page      what{page::list};
-		long long schedule_id{0}, meeting_id{0}, user_id{0};
+		long long schedule_id{0}, meeting_id{0}, user_id{0}, extra_id{0};
 
 		bool operator==(const schedule_route&) const = default;
 	};
@@ -182,6 +186,8 @@ namespace attendance
 	std::string                       meeting_new_path(long long id);                   // .../<id>/meetings/new
 	std::string                       pattern_path(long long id);                       // .../<id>/meetings/pattern
 	std::string                       meeting_path(long long id, long long meeting_id); // .../<id>/meetings/<mid>
+	std::string                       extra_new_path(long long id);                     // .../<id>/extra/new
+	std::string                       extra_path(long long id, long long extra_id);     // .../<id>/extra/<eid>
 	std::string                       assign_path(long long id);                        // .../<id>/students/assign
 	std::string                       assigned_path(long long id, long long user_id);   // .../<id>/students/<uid>
 

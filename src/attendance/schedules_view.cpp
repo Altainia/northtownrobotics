@@ -382,6 +382,8 @@ namespace attendance
 		case page::pattern:
 		case page::meeting_new:
 		case page::meeting:
+		case page::extra_new:
+		case page::extra:
 		case page::assign:
 		case page::student:
 		{
@@ -394,6 +396,14 @@ namespace attendance
 			{
 				const auto meetings = schedules.meetings_of(which.schedule_id);
 				if(std::ranges::find(meetings, which.meeting_id, &meeting::id) == meetings.end())
+				{
+					return nullptr;
+				}
+			}
+			if(which.what == page::extra)
+			{
+				const auto windows = schedules.extra_credit_of(which.schedule_id);
+				if(std::ranges::find(windows, which.extra_id, &extra_credit::id) == windows.end())
 				{
 					return nullptr;
 				}
@@ -443,6 +453,12 @@ namespace attendance
 		case page::meeting:
 			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id, schedule_page::mode::meeting,
 			                                       which.meeting_id);
+		case page::extra_new:
+			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id,
+			                                       schedule_page::mode::extra_new);
+		case page::extra:
+			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id, schedule_page::mode::extra,
+			                                       which.extra_id);
 		case page::assign:
 			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id, schedule_page::mode::assign);
 		case page::student:

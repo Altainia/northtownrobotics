@@ -421,6 +421,8 @@ TEST_CASE("schedule routes parse and print", "[attendance_routes]")
 	CHECK(attendance::meeting_new_path(12) == "/attendance/schedules/12/meetings/new");
 	CHECK(attendance::pattern_path(12) == "/attendance/schedules/12/meetings/pattern");
 	CHECK(attendance::meeting_path(12, 7) == "/attendance/schedules/12/meetings/7");
+	CHECK(attendance::extra_new_path(12) == "/attendance/schedules/12/extra/new");
+	CHECK(attendance::extra_path(12, 4) == "/attendance/schedules/12/extra/4");
 	CHECK(attendance::assign_path(12) == "/attendance/schedules/12/students/assign");
 	CHECK(attendance::assigned_path(12, 9) == "/attendance/schedules/12/students/9");
 
@@ -436,18 +438,36 @@ TEST_CASE("schedule routes parse and print", "[attendance_routes]")
 	CHECK(schedule_of(attendance::pattern_path(12)) == schedule_route{.what = page::pattern, .schedule_id = 12});
 	CHECK(schedule_of(attendance::meeting_path(12, 7)) ==
 	      schedule_route{.what = page::meeting, .schedule_id = 12, .meeting_id = 7});
+	CHECK(schedule_of(attendance::extra_new_path(12)) == schedule_route{.what = page::extra_new, .schedule_id = 12});
+	CHECK(schedule_of(attendance::extra_path(12, 4)) ==
+	      schedule_route{.what = page::extra, .schedule_id = 12, .extra_id = 4});
 	CHECK(schedule_of(attendance::assign_path(12)) == schedule_route{.what = page::assign, .schedule_id = 12});
 	CHECK(schedule_of(attendance::assigned_path(12, 9)) ==
 	      schedule_route{.what = page::student, .schedule_id = 12, .meeting_id = 0, .user_id = 9});
 
-	for(const auto* bad:
-	    {"/attendance/schedules/012", "/attendance/schedules/0", "/attendance/schedules/12/meetings",
-	     "/attendance/schedules/12/students", "/attendance/schedules/12/x", "/attendance/schedules/12/meetings/7/x",
-	     "/attendance/schedules/x", "/attendance/schedules/new/x", "/attendance/schedules/12/edit/x",
-	     "/attendance/schedules/12/dates/x", "/attendance/schedules/12/Dates",
-	     "/attendance/schedules/12/meetings/07", "/attendance/schedules/12/students/0",
-	     "/attendance/schedules/12/students/assign/x", "/attendance/schedules//", "/attendance/schedulesx",
-	     "/attendance/schedules/-1"})
+	for(const auto* bad: {"/attendance/schedules/012",
+	                      "/attendance/schedules/0",
+	                      "/attendance/schedules/12/meetings",
+	                      "/attendance/schedules/12/students",
+	                      "/attendance/schedules/12/x",
+	                      "/attendance/schedules/12/meetings/7/x",
+	                      "/attendance/schedules/x",
+	                      "/attendance/schedules/new/x",
+	                      "/attendance/schedules/12/edit/x",
+	                      "/attendance/schedules/12/dates/x",
+	                      "/attendance/schedules/12/Dates",
+	                      "/attendance/schedules/12/meetings/07",
+	                      "/attendance/schedules/12/students/0",
+	                      "/attendance/schedules/12/students/assign/x",
+	                      "/attendance/schedules//",
+	                      "/attendance/schedulesx",
+	                      "/attendance/schedules/-1",
+	                      "/attendance/schedules/12/extra",
+	                      "/attendance/schedules/12/extra/x",
+	                      "/attendance/schedules/12/extra/new/1",
+	                      "/attendance/schedules/12/extra/0",
+	                      "/attendance/schedules/12/extra/04",
+	                      "/attendance/schedules/12/extra/4/x"})
 	{
 		INFO(bad);
 		CHECK(attendance::parse_route(bad).kind == attendance::screen_kind::not_found);
@@ -465,6 +485,8 @@ TEST_CASE("schedules are for view_attendance alone", "[attendance_routes]")
 	                          attendance::meeting_new_path(5),
 	                          attendance::pattern_path(5),
 	                          attendance::meeting_path(5, 5),
+	                          attendance::extra_new_path(5),
+	                          attendance::extra_path(5, 5),
 	                          attendance::assign_path(5),
 	                          attendance::assigned_path(5, 5)};
 	for(const auto role: {auth::role::coach, auth::role::admin})
