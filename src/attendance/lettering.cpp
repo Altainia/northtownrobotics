@@ -37,6 +37,50 @@ namespace attendance
 			return s.count();
 		}
 
+		meeting_phase phase_of(const meeting_window& w, sys_seconds now)
+		{
+			if(w.end <= now)
+			{
+				return meeting_phase::ended;
+			}
+			return w.start <= now ? meeting_phase::in_progress : meeting_phase::to_come;
+		}
+
+		// The day's record, derived once per date.
+		const day_record& day_of(std::map<year_month_day, day_record>& days, year_month_day day,
+		                         const std::vector<entry_view>& entries, sys_seconds now, const time_zone* zone)
+		{
+			auto found = days.find(day);
+			if(found == days.end())
+			{
+				found = days.emplace(day, derive_day(day, entries, now, zone)).first;
+			}
+			return found->second;
+		}
+
+		// `pieces` less [start, end): each piece cut where it meets it.
+		std::vector<meeting_window> cut(const std::vector<meeting_window>& pieces, sys_seconds start, sys_seconds end)
+		{
+			std::vector<meeting_window> out;
+			for(const auto& p: pieces)
+			{
+				if(end <= p.start || p.end <= start)
+				{
+					out.push_back(p);
+					continue;
+				}
+				if(p.start < start)
+				{
+					out.push_back(meeting_window{.start = p.start, .end = start});
+				}
+				if(end < p.end)
+				{
+					out.push_back(meeting_window{.start = end, .end = p.end});
+				}
+			}
+			return out;
+		}
+
 		// The rank of a standing in the at-risk order, worst first.
 		int rank_of(standing s)
 		{
@@ -123,28 +167,115 @@ namespace attendance
 		{
 			meeting_result r{.m = m, .window = window_of(m, zone)};
 			r.length = std::chrono::duration_cast<seconds>(r.window.end - r.window.start);
-			if(r.window.end <= now)
-			{
-				r.phase = meeting_phase::ended;
-			}
-			else if(r.window.start <= now)
-			{
-				r.phase = meeting_phase::in_progress;
-			}
+			r.phase  = phase_of(r.window, now);
 			if(r.phase == meeting_phase::ended)
 			{
-				auto found = days.find(m.day);
-				if(found == days.end())
-				{
-					found = days.emplace(m.day, derive_day(m.day, entries, now, zone)).first;
-				}
-				const auto credit = credit_for(r.window, found->second, now);
+				const auto credit = credit_for(r.window, day_of(days, m.day, entries, now, zone), now);
 				r.credited        = credit.credited;
 				r.needs_sign_out  = credit.needs_sign_out;
 			}
 			results.push_back(r);
 		}
 		return results;
+	}
+
+	meeting_window window_of(const extra_credit& w, const time_zone* zone)
+	{
+		return window_of(meeting{.id = w.id, .day = w.day, .start = w.start, .end = w.end}, zone);
+	}
+
+	std::vector<extra_result> extra_results_for(const std::vector<extra_credit>& windows,
+	                                            const std::vector<meeting>& meetings, year_month_day from,
+	                                            const std::vector<entry_view>& entries, sys_seconds now,
+	                                            const time_zone* zone)
+	{
+		std::vector<extra_credit> chosen;
+		std::ranges::copy_if(windows, std::back_inserter(chosen),
+		                     [from](const extra_credit& w) { return w.day >= from; });
+		std::ranges::sort(chosen, {}, [](const extra_credit& w) { return std::tuple{w.day, w.start, w.id}; });
+
+		std::map<year_month_day, day_record> days;
+		std::vector<extra_result>            results;
+		results.reserve(chosen.size());
+		for(std::size_t i = 0; i < chosen.size(); ++i)
+		{
+			const auto&  w = chosen[i];
+			extra_result r{.w = w, .window = window_of(w, zone)};
+			r.phase = phase_of(r.window, now);
+
+			std::vector<meeting_window> left{r.window};
+			for(const auto& m: meetings)
+			{
+				if(m.day == w.day)
+				{
+					const auto mw = window_of(m, zone);
+					left          = cut(left, mw.start, mw.end);
+				}
+			}
+			// Earlier windows that day come before this one in `chosen`.
+			for(std::size_t j = i; j-- > 0 && chosen[j].day == w.day;)
+			{
+				const auto& earlier = results[j].window;
+				left                = cut(left, earlier.start, earlier.end);
+			}
+
+			if(r.phase == meeting_phase::ended)
+			{
+				const auto& day = day_of(days, w.day, entries, now, zone);
+				for(const auto& piece: left)
+				{
+					const auto credit = credit_for(piece, day, now);
+					r.earned += credit.credited;
+					r.needs_sign_out = r.needs_sign_out || credit.needs_sign_out;
+				}
+			}
+			results.push_back(r);
+		}
+		return results;
+	}
+
+	figures figures_of(const std::vector<meeting_result>& results, const std::vector<extra_result>& extras)
+	{
+		auto f = figures_of(results);
+		for(const auto& x: extras)
+		{
+			if(x.phase != meeting_phase::ended)
+			{
+				continue;
+			}
+			f.credited += x.earned;
+			f.extra_credited += x.earned;
+		}
+		return f;
+	}
+
+	std::optional<day_span> days_spanned(const std::vector<meeting>&      meetings,
+	                                     const std::vector<extra_credit>& windows, std::optional<day_span> so_far)
+	{
+		const auto take = [&so_far](year_month_day day) {
+			if(!so_far.has_value())
+			{
+				so_far = day_span{.first = day, .last = day};
+				return;
+			}
+			if(std::chrono::sys_days{day} < std::chrono::sys_days{so_far->first})
+			{
+				so_far->first = day;
+			}
+			if(std::chrono::sys_days{day} > std::chrono::sys_days{so_far->last})
+			{
+				so_far->last = day;
+			}
+		};
+		for(const auto& m: meetings)
+		{
+			take(m.day);
+		}
+		for(const auto& w: windows)
+		{
+			take(w.day);
+		}
+		return so_far;
 	}
 
 	figures figures_of(const std::vector<meeting_result>& results)
@@ -332,19 +463,54 @@ namespace attendance
 
 	std::vector<std::optional<int>> running_percent(const std::vector<meeting_result>& results)
 	{
+		return running_percent(results, {});
+	}
+
+	std::vector<std::optional<int>> running_percent(const std::vector<meeting_result>& results,
+	                                                const std::vector<extra_result>&   extras)
+	{
+		// Each ended window's earned seconds, at the index of the meeting it
+		// joins.
+		std::vector<long long> extra_at(results.size(), 0);
+		for(const auto& x: extras)
+		{
+			if(x.phase != meeting_phase::ended)
+			{
+				continue;
+			}
+			std::optional<std::size_t> joins;
+			for(std::size_t i = 0; i < results.size(); ++i)
+			{
+				if(results[i].phase != meeting_phase::ended)
+				{
+					continue;
+				}
+				joins = i;
+				if(results[i].m.day >= x.w.day)
+				{
+					break;
+				}
+			}
+			if(joins.has_value())
+			{
+				extra_at[*joins] += secs(x.earned);
+			}
+		}
+
 		std::vector<std::optional<int>> out;
 		out.reserve(results.size());
 		long long scheduled = 0;
 		long long credited  = 0;
-		for(const auto& r: results)
+		for(std::size_t i = 0; i < results.size(); ++i)
 		{
+			const auto& r = results[i];
 			if(r.phase != meeting_phase::ended)
 			{
 				out.emplace_back(std::nullopt);
 				continue;
 			}
 			scheduled += secs(r.length);
-			credited += secs(r.credited);
+			credited += secs(r.credited) + extra_at[i];
 			out.emplace_back(scheduled > 0 ? std::optional<int>{floor_percent(credited, scheduled)} : std::nullopt);
 		}
 		return out;

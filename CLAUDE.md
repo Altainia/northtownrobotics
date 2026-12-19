@@ -153,6 +153,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-12-18-schedule-tabs-design.md` — a schedule in Students and Dates tabs, At risk and each month
   folding, today marked, Met and Not met (never "Lettered": attendance alone cannot say a student lettered), and the
   bell's attendance and documents notices on `/notifications`
+- `docs/superpowers/specs/2026-12-18-extra-credit-design.md` — extra credit on a lettering schedule: a window (a date, a start
+  and an end) naming no students, credited to every student assigned that day for their time in it outside the schedule's
+  meetings, added to credited time and never to scheduled time
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -1162,6 +1165,28 @@ Correct…, and `#lettering-note`; with no assignment nothing is drawn. **With t
 the cards show `add_no_zone`, never figures in UTC (confirmed with the coaches). Nothing about standing is mailed, put in the
 bell or shown to parents; the schedules screens tick on the 60 s period and are never redrawn by a tick.
 
+Extra credit (spec `2026-12-18-extra-credit-design.md`) is complete. **An extra-credit window** (`attendance::extra_credit`:
+a date, a start and an end, wall minutes on one day as a meeting, `attendance_extra_credit`, attendance v3) belongs to one
+schedule and **names no students**: every student assigned on its date (from date on or before it) earns their time in it
+from the day's visits (`derive_day`, corrections included), **less the schedule's meetings that day and less earlier windows'
+minutes** (start, then id), credited once the window has ended (`extra_results_for`, pure, over `credit_for` per remaining
+piece; a forgotten sign-out credits 0). **It adds to credited time only** (`figures::extra_credited`, inside `credited`;
+`figures_of(results, extras)`), never to `scheduled_so_far` or `still_to_come`, so so far can pass 100% and `standing_of`
+is unchanged; nothing that sums meetings (`results_for`, `plan_pattern`, a schedule's first and last dates) ever sees a
+window. The running line takes a window's credit at the first ended meeting on or after its day, else the last ended one.
+`schedule_db::extra_credit_of` / `add_extra_credit` / `update_extra_credit` / `remove_extra_credit` refuse
+`window_bad_times` (end not after start, or zero seconds at the spring change: `window_refusal`, the one check the
+popup and the store share), `all_in_meetings` (wholly inside the
+schedule's meetings, on wall minutes: `all_inside_meetings`), `too_many_windows` (`extra_credit_max`, 1,000, apart from
+the meetings') and `window_gone`; a schedule's delete takes its windows. The reads (`risk_rows_for`, `cards_for`) cover
+meetings **and** windows (`days_spanned`), so a window before the first meeting or after the last still counts. On the Dates
+tab, "Add extra credit…" (`#attendance-extra-new-open`, the schedule's popup, or `/attendance/schedules/<id>/extra/new`
+without scripts) and each window a row in its month (`attendance-extra-<eid>`, an "Extra credit" tag, Edit and Remove,
+`/extra/<eid>` without scripts, "Inside a meeting: adds nothing" when meetings now cover it); a month's count names both
+kinds. The card and the student's fold list ended windows with the time earned (no percentage), "Includes … of extra
+credit." and the legend's "Includes extra credit"; Correct… on a window's row opens the day's correction
+(`lettering-<sid>-correct-extra-<eid>`).
+
 ## Project-specific hazards
 
 **`media/` is not in this repository and must not be committed.** It holds student photographs,
@@ -1586,10 +1611,10 @@ person last opened `/documents`, the mail outbox, and attendance: every student'
 attendance number and who held each number when (the history every terminal entry is credited
 through), every entry the terminal sent and every correction to them, which forgotten sign-out
 notices each student has seen, and the roster change log the door terminal syncs from, and every lettering schedule
-with its meetings and assigned students.
+with its meetings, extra-credit windows and assigned students.
 None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
-**`tasks` and `documents` are at version 3; `media`, `draft`, `auth` and `attendance` are at version 2; every other domain is at its baseline.** A fresh database gets every table
+**`tasks`, `documents` and `attendance` are at version 3; `media`, `draft` and `auth` are at version 2; every other domain is at its baseline.** A fresh database gets every table
 from `createTables()` (`db::open_domain`: connect, map, then `db::migrator::run`) and is stamped at the
 domain's newest version. `media`'s one delta (`media::media_migrations()`) adds `alumni.ordinal` under a
 `pragma_table_info` guard, and the startup scan fills it. `draft`'s adds `draft_submission` and `draft_sent_back`,
@@ -1597,7 +1622,9 @@ domain's newest version. `media`'s one delta (`media::media_migrations()`) adds 
 `sqlite_master` guard; `tests/task_migration_fixture.hpp` builds a v2 database for the v3 test), `attendance`'s v2 adds
 `attendance_schedule`, `attendance_meeting` and `attendance_schedule_student` (`attendance_migrations()`, each under a
 `sqlite_master` guard, its indexes `idx_attendance_schedule_name_key`, `idx_attendance_meeting_schedule_day`,
-`idx_attendance_schedule_student_pair` and `idx_attendance_schedule_student_user` made in the opener), and `auth`'s sets every
+`idx_attendance_schedule_student_pair` and `idx_attendance_schedule_student_user` made in the opener) and its v3
+`attendance_extra_credit` (under a `sqlite_master` guard, its index `idx_attendance_extra_credit_schedule_day` made in the
+opener), and `auth`'s sets every
 parent holding the drafting grant to upload-only (`auth::auth_migrations()`), and `documents`' adds
 `document.highlighted_at` / `highlight_until` (each under a `pragma_table_info` guard), `document_highlight_role` and
 `document_seen` (each under a `sqlite_master` guard), and its v3 `document.url` (`text not null default ''`, under a

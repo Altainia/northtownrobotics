@@ -1248,7 +1248,13 @@ test.describe('the editing cycle, in a worker of its own', () => {
 
       await gotoSettled(page, '/admin/history');
       const rows = page.locator('table.admin-table tbody tr');
-      const before = await rows.count();
+      // This page's rows only: History is site-wide, and other workers on the
+      // shared server record revisions (a reorder, a publish) at any moment.
+      const pageRows = (p: typeof page) =>
+        p
+          .locator('table.admin-table tbody tr')
+          .filter({ has: p.locator('.revision-entity', { hasText: 'e2e-cms-revert' }) });
+      const before = await pageRows(page).count();
 
       // The revision recorded by the second publish holds the state BEFORE it,
       // i.e. the title "E2E Revert One" — a revision records what a page used to
@@ -1277,7 +1283,7 @@ test.describe('the editing cycle, in a worker of its own', () => {
       // would leave the site with no record that the revert happened and no way to
       // put the change back — and it would still pass every assertion above.
       await gotoSettled(page, '/admin/history');
-      await expect(page.locator('table.admin-table tbody tr')).toHaveCount(before + 1);
+      await expect(pageRows(page)).toHaveCount(before + 1);
       await coach.close();
     });
 

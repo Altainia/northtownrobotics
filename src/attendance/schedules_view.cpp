@@ -108,18 +108,21 @@ namespace attendance
 	                                    const schedule_entry& s, sys_seconds now, const time_zone* zone)
 	{
 		const auto            meetings = schedules.meetings_of(s.id);
+		const auto            windows  = schedules.extra_credit_of(s.id);
 		std::vector<risk_row> rows;
+		// The whole of the earliest meeting's or window's day to the end of
+		// the latest's, so derive_day sees each day whole and a window
+		// before the first meeting or after the last is read.
+		const auto span = days_spanned(meetings, windows);
 		for(const auto& a: schedules.assignments_of(s.id))
 		{
 			risk_row row{.user_id = a.user_id, .name = person_name(users, a.user_id), .f = {}, .s = {}};
-			if(!meetings.empty())
+			if(span.has_value())
 			{
-				// meetings_of is by day: the whole of the first meeting's day
-				// to the end of the last's, so derive_day sees each day whole.
-				const auto from    = day_bounds(meetings.front().day, zone).first;
-				const auto to      = day_bounds(meetings.back().day, zone).second;
-				const auto entries = store.entries_for(a.user_id, from, to);
-				row.f              = figures_of(results_for(meetings, a.from, entries, now, zone));
+				const auto entries =
+				  store.entries_for(a.user_id, day_bounds(span->first, zone).first, day_bounds(span->last, zone).second);
+				row.f = figures_of(results_for(meetings, a.from, entries, now, zone),
+				                   extra_results_for(windows, meetings, a.from, entries, now, zone));
 			}
 			row.s = standing_of(row.f, s.threshold);
 			rows.push_back(std::move(row));
@@ -379,6 +382,8 @@ namespace attendance
 		case page::pattern:
 		case page::meeting_new:
 		case page::meeting:
+		case page::extra_new:
+		case page::extra:
 		case page::assign:
 		case page::student:
 		{
@@ -391,6 +396,14 @@ namespace attendance
 			{
 				const auto meetings = schedules.meetings_of(which.schedule_id);
 				if(std::ranges::find(meetings, which.meeting_id, &meeting::id) == meetings.end())
+				{
+					return nullptr;
+				}
+			}
+			if(which.what == page::extra)
+			{
+				const auto windows = schedules.extra_credit_of(which.schedule_id);
+				if(std::ranges::find(windows, which.extra_id, &extra_credit::id) == windows.end())
 				{
 					return nullptr;
 				}
@@ -440,6 +453,12 @@ namespace attendance
 		case page::meeting:
 			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id, schedule_page::mode::meeting,
 			                                       which.meeting_id);
+		case page::extra_new:
+			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id,
+			                                       schedule_page::mode::extra_new);
+		case page::extra:
+			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id, schedule_page::mode::extra,
+			                                       which.extra_id);
 		case page::assign:
 			return std::make_unique<schedule_page>(std::move(deps), ctx, which.schedule_id, schedule_page::mode::assign);
 		case page::student:

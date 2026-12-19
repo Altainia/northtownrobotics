@@ -395,6 +395,23 @@ namespace attendance
 			}
 		}
 
+		constexpr const char* create_extra_credit_table = "create table \"attendance_extra_credit\" ("
+		                                                  "\"id\" integer primary key autoincrement, "
+		                                                  "\"version\" integer not null, "
+		                                                  "\"schedule_id\" bigint not null, "
+		                                                  "\"day\" text not null, "
+		                                                  "\"start_minute\" integer not null, "
+		                                                  "\"end_minute\" integer not null)";
+
+		// Guarded like add_schedules.
+		void add_extra_credit(Wt::Dbo::Session& session)
+		{
+			if(!table_exists(session, "attendance_extra_credit"))
+			{
+				session.execute(create_extra_credit_table);
+			}
+		}
+
 		// Every lettering schedule the account is assigned to, for the two
 		// hooks. Guarded like document_db::purge_seen_of: a hook may run on a
 		// database the attendance domain has not yet migrated.
@@ -411,7 +428,9 @@ namespace attendance
 			return {db::migrator::migration{.version     = 2,
 			                                .description = "lettering schedules: attendance_schedule, "
 			                                               "attendance_meeting and attendance_schedule_student",
-			                                .apply       = add_schedules}};
+			                                .apply       = add_schedules},
+			        db::migrator::migration{
+			          .version = 3, .description = "extra credit: attendance_extra_credit", .apply = add_extra_credit}};
 		}
 
 		void map_attendance(Wt::Dbo::Session& s)
@@ -428,6 +447,7 @@ namespace attendance
 			s.mapClass<schedule_record>("attendance_schedule");
 			s.mapClass<meeting_record>("attendance_meeting");
 			s.mapClass<assignment_record>("attendance_schedule_student");
+			s.mapClass<extra_credit_record>("attendance_extra_credit");
 		}
 
 		// Once per thread for each database (db/shared_connection.hpp).
@@ -468,6 +488,8 @@ namespace attendance
 			ensure_unique_index(session, "idx_attendance_schedule_student_pair",
 			                    "attendance_schedule_student (schedule_id, user_id)");
 			ensure_index(session, "idx_attendance_schedule_student_user", "attendance_schedule_student (user_id)");
+			ensure_index(session, "idx_attendance_extra_credit_schedule_day",
+			             "attendance_extra_credit (schedule_id, day)");
 		}
 	} // namespace
 

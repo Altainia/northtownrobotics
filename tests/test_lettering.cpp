@@ -408,3 +408,206 @@ TEST_CASE("lettering: standing counts come Close first, zeros left out", "[lette
 	CHECK(attendance::standing_counts({standing::no_meetings, standing::not_met, standing::not_met}) ==
 	      pairs{{standing::not_met, 2}, {standing::no_meetings, 1}});
 }
+
+namespace
+{
+	using attendance::extra_credit;
+	using attendance::extra_result;
+
+	extra_credit window_on(long long id, year_month_day day, minutes start, minutes end)
+	{
+		return extra_credit{.id = id, .day = day, .start = start, .end = end};
+	}
+
+	std::vector<extra_result> extras(const std::vector<extra_credit>& windows, const std::vector<meeting>& meetings,
+	                                 const std::vector<entry_view>& entries, sys_seconds now,
+	                                 year_month_day from = the_day)
+	{
+		return attendance::extra_results_for(windows, meetings, from, entries, now, chicago());
+	}
+} // namespace
+
+TEST_CASE("lettering: extra credit outside every meeting credits the visit's overlap", "[lettering]")
+{
+	const auto r = extras({window_on(1, the_day, 16h, 18h)}, {},
+	                      {terminal(1, at(16h, 30min)), terminal(2, at(17h, 45min))}, next_morning());
+	REQUIRE(r.size() == 1);
+	CHECK(r[0].phase == meeting_phase::ended);
+	CHECK(r[0].earned == 75min);
+	CHECK_FALSE(r[0].needs_sign_out);
+}
+
+TEST_CASE("lettering: extra credit leaves out the time inside a meeting", "[lettering]")
+{
+	const auto r = extras({window_on(1, the_day, 16h, 18h)}, {meeting_on(1, the_day, 15h, 17h)},
+	                      {terminal(1, at(15h)), terminal(2, at(18h))}, next_morning());
+	REQUIRE(r.size() == 1);
+	CHECK(r[0].earned == 60min);
+}
+
+TEST_CASE("lettering: window wholly inside a later meeting earns nothing", "[lettering]")
+{
+	const auto r = extras({window_on(1, the_day, 16h, 18h)}, {meeting_on(7, the_day, 15h, 19h)},
+	                      {terminal(1, at(15h)), terminal(2, at(19h))}, next_morning());
+	REQUIRE(r.size() == 1);
+	CHECK(r[0].earned == 0s);
+}
+
+TEST_CASE("lettering: overlapping windows count once", "[lettering]")
+{
+	const auto r = extras({window_on(2, the_day, 17h, 19h), window_on(1, the_day, 16h, 18h)}, {},
+	                      {terminal(1, at(16h)), terminal(2, at(19h))}, next_morning());
+	REQUIRE(r.size() == 2);
+	CHECK(r[0].w.id == 1);
+	CHECK(r[0].earned == 120min);
+	CHECK(r[1].w.id == 2);
+	CHECK(r[1].earned == 60min);
+}
+
+TEST_CASE("lettering: a forgotten sign-out earns nothing and marks the window", "[lettering]")
+{
+	const auto r = extras({window_on(1, the_day, 16h, 18h)}, {}, {terminal(1, at(16h, 10min))}, next_morning());
+	REQUIRE(r.size() == 1);
+	CHECK(r[0].earned == 0s);
+	CHECK(r[0].needs_sign_out);
+}
+
+TEST_CASE("lettering: an open visit earns up to the window's end only once it has ended", "[lettering]")
+{
+	const std::vector<entry_view> arrived{terminal(1, at(16h))};
+	const auto                    during = extras({window_on(1, the_day, 16h, 18h)}, {}, arrived, at(17h));
+	REQUIRE(during.size() == 1);
+	CHECK(during[0].phase == meeting_phase::in_progress);
+	CHECK(during[0].earned == 0s);
+	CHECK_FALSE(during[0].needs_sign_out);
+
+	const auto after = extras({window_on(1, the_day, 16h, 18h)}, {}, arrived, at(18h, 30min));
+	REQUIRE(after.size() == 1);
+	CHECK(after[0].phase == meeting_phase::ended);
+	CHECK(after[0].earned == 120min);
+}
+
+TEST_CASE("lettering: a window before the from date is left out", "[lettering]")
+{
+	const year_month_day next_day{sys_days{the_day} + days{1}};
+	const auto r = extras({window_on(1, the_day, 16h, 18h)}, {}, {terminal(1, at(16h)), terminal(2, at(18h))},
+	                      next_morning(), next_day);
+	CHECK(r.empty());
+}
+
+TEST_CASE("lettering: a window across the autumn change is its real length", "[lettering]")
+{
+	constexpr year_month_day change = 2026y / November / 1;
+	const auto               r      = extras({window_on(1, change, 30min, 2h + 30min)}, {},
+	                                         {terminal(1, at(change, 0h)), terminal(2, at(change, 3h))}, at(change, 12h), change);
+	REQUIRE(r.size() == 1);
+	CHECK(r[0].window.end - r[0].window.start == 3h);
+	CHECK(r[0].earned == 3h);
+}
+
+TEST_CASE("lettering: a window across the spring change is its real length", "[lettering]")
+{
+	// 1:30 am to 3:30 am on the night the clocks go forward is one hour.
+	constexpr year_month_day change = 2027y / March / 14;
+	const auto               r      = extras({window_on(1, change, 1h + 30min, 3h + 30min)}, {},
+	                                         {terminal(1, at(change, 1h)), terminal(2, at(change, 4h))}, at(change, 12h), change);
+	REQUIRE(r.size() == 1);
+	CHECK(r[0].window.end - r[0].window.start == 1h);
+	CHECK(r[0].earned == 1h);
+}
+
+TEST_CASE("lettering: figures with extra credit can pass 100 percent and are Met", "[lettering]")
+{
+	const auto                    m = meeting_on(1, the_day, 15h, 16h);
+	const std::vector<entry_view> entries{terminal(1, at(15h)), terminal(2, at(16h)), terminal(3, at(17h)),
+	                                      terminal(4, at(18h))};
+	const auto results = attendance::results_for({m}, the_day, entries, next_morning(), chicago());
+	const auto ex      = extras({window_on(1, the_day, 17h, 18h)}, {m}, entries, next_morning());
+	const auto f       = attendance::figures_of(results, ex);
+	CHECK(f.credited == 2h);
+	CHECK(f.scheduled_so_far == 1h);
+	CHECK(f.extra_credited == 1h);
+	CHECK(attendance::so_far_percent(f) == 200);
+	CHECK(attendance::standing_of(f, 80) == standing::met);
+}
+
+TEST_CASE("lettering: extra credit never raises scheduled time", "[lettering]")
+{
+	const auto                    m = meeting_on(1, the_day, 15h, 16h);
+	const std::vector<entry_view> entries{terminal(1, at(15h)), terminal(2, at(16h)), terminal(3, at(17h)),
+	                                      terminal(4, at(18h))};
+	const auto results = attendance::results_for({m}, the_day, entries, next_morning(), chicago());
+	const auto ex      = extras({window_on(1, the_day, 17h, 18h)}, {m}, entries, next_morning());
+	const auto with    = attendance::figures_of(results, ex);
+	const auto without = attendance::figures_of(results);
+	CHECK(with.scheduled_so_far == without.scheduled_so_far);
+	CHECK(with.still_to_come == without.still_to_come);
+	CHECK(attendance::figures_of(results, {}) == without);
+}
+
+TEST_CASE("lettering: running percent takes extra credit at the next ended meeting", "[lettering]")
+{
+	const year_month_day          day1 = the_day;
+	const year_month_day          day2{sys_days{the_day} + days{1}};
+	const year_month_day          day3{sys_days{the_day} + days{2}};
+	const std::vector<meeting>    meetings{meeting_on(1, day1, 15h, 16h), meeting_on(2, day3, 15h, 16h)};
+	const std::vector<entry_view> entries{
+	  terminal(1, at(day1, 15h)), terminal(2, at(day1, 15h, 30min)), terminal(3, at(day2, 15h)),
+	  terminal(4, at(day2, 16h)), terminal(5, at(day3, 15h)),        terminal(6, at(day3, 15h, 30min)),
+	};
+	const auto now     = at(day3, 24h + 9h);
+	const auto results = attendance::results_for(meetings, day1, entries, now, chicago());
+	const auto ex      = extras({window_on(1, day2, 15h, 16h)}, meetings, entries, now, day1);
+	REQUIRE(ex.size() == 1);
+	CHECK(ex[0].earned == 1h);
+	const std::vector<std::optional<int>> expected{50, 100};
+	CHECK(attendance::running_percent(results, ex) == expected);
+	CHECK(attendance::running_percent(results, {}) == attendance::running_percent(results));
+}
+
+TEST_CASE("lettering: running percent takes extra credit after the last ended meeting at that meeting",
+          "[lettering]")
+{
+	const year_month_day          day1 = the_day;
+	const year_month_day          day2{sys_days{the_day} + days{1}};
+	const year_month_day          day3{sys_days{the_day} + days{2}};
+	const year_month_day          day4{sys_days{the_day} + days{3}};
+	const std::vector<meeting>    meetings{meeting_on(1, day1, 15h, 16h), meeting_on(2, day2, 15h, 16h),
+                                      meeting_on(3, day4, 15h, 16h)};
+	const std::vector<entry_view> entries{
+	  terminal(1, at(day1, 15h)), terminal(2, at(day1, 15h, 30min)), terminal(3, at(day2, 15h)),
+	  terminal(4, at(day2, 16h)), terminal(5, at(day3, 15h)),        terminal(6, at(day3, 16h)),
+	};
+	// Day 3's evening: the window has ended, day 4's meeting is to come.
+	const auto now     = at(day3, 20h);
+	const auto results = attendance::results_for(meetings, day1, entries, now, chicago());
+	const auto ex      = extras({window_on(1, day3, 15h, 16h)}, meetings, entries, now, day1);
+	REQUIRE(ex.size() == 1);
+	CHECK(ex[0].earned == 1h);
+	// (30 min + 1 h + 1 h) / 2 h at day 2's point.
+	const std::vector<std::optional<int>> expected{50, 125, std::nullopt};
+	CHECK(attendance::running_percent(results, ex) == expected);
+}
+
+TEST_CASE("lettering: the days a schedule's reads cover take in its windows", "[lettering]")
+{
+	using attendance::day_span;
+	using attendance::days_spanned;
+	using attendance::extra_credit;
+	using attendance::meeting;
+	const std::vector<meeting> meetings{meeting{.id = 1, .day = 2026y / November / 16, .start = 15h, .end = 18h},
+	                                    meeting{.id = 2, .day = 2026y / November / 20, .start = 15h, .end = 18h}};
+	const std::vector<extra_credit> before{
+	  extra_credit{.id = 9, .day = 2026y / November / 14, .start = 10h, .end = 12h}};
+	const std::vector<extra_credit> after{
+	  extra_credit{.id = 9, .day = 2026y / November / 21, .start = 10h, .end = 12h}};
+
+	CHECK(days_spanned({}, {}) == std::nullopt);
+	CHECK(days_spanned(meetings, {}) == day_span{.first = 2026y / November / 16, .last = 2026y / November / 20});
+	CHECK(days_spanned(meetings, before) == day_span{.first = 2026y / November / 14, .last = 2026y / November / 20});
+	CHECK(days_spanned(meetings, after) == day_span{.first = 2026y / November / 16, .last = 2026y / November / 21});
+	CHECK(days_spanned({}, after) == day_span{.first = 2026y / November / 21, .last = 2026y / November / 21});
+	// Grown from what an earlier schedule spanned.
+	CHECK(days_spanned({}, before, day_span{.first = 2026y / December / 1, .last = 2026y / December / 3}) ==
+	      day_span{.first = 2026y / November / 14, .last = 2026y / December / 3});
+}

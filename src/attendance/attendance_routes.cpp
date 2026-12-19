@@ -85,6 +85,7 @@ namespace attendance
 		constexpr std::string_view schedules_segment = "schedules";
 		constexpr std::string_view meetings_segment  = "meetings";
 		constexpr std::string_view students_segment  = "students";
+		constexpr std::string_view extra_segment     = "extra";
 
 		// The parts after "schedules", exactly the shapes the path builders
 		// print; anything else nullopt (the 404).
@@ -136,6 +137,19 @@ namespace attendance
 					return std::nullopt;
 				}
 				return schedule_route{.what = page::meeting, .schedule_id = id, .meeting_id = meeting};
+			}
+			if(parts[1] == extra_segment)
+			{
+				if(parts[2] == "new")
+				{
+					return schedule_route{.what = page::extra_new, .schedule_id = id};
+				}
+				const auto extra = strict_id_from(parts[2]);
+				if(extra <= 0)
+				{
+					return std::nullopt;
+				}
+				return schedule_route{.what = page::extra, .schedule_id = id, .extra_id = extra};
 			}
 			if(parts[1] == students_segment)
 			{
@@ -376,6 +390,16 @@ namespace attendance
 	std::string meeting_path(long long id, long long meeting_id)
 	{
 		return schedule_path(id) + "/" + std::string{meetings_segment} + "/" + std::to_string(meeting_id);
+	}
+
+	std::string extra_new_path(long long id)
+	{
+		return schedule_path(id) + "/" + std::string{extra_segment} + "/new";
+	}
+
+	std::string extra_path(long long id, long long extra_id)
+	{
+		return schedule_path(id) + "/" + std::string{extra_segment} + "/" + std::to_string(extra_id);
 	}
 
 	std::string assign_path(long long id)

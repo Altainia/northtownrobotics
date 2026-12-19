@@ -106,6 +106,15 @@ namespace attendance
 		std::expected<void, schedule_error> update_meeting(long long schedule_id, const meeting& m);
 		std::expected<void, schedule_error> remove_meeting(long long schedule_id, long long meeting_id);
 
+		// Extra-credit windows (attendance v3), by day, start, id. A window is
+		// never a meeting: schedules()' first and last never see one.
+		std::vector<extra_credit> extra_credit_of(long long schedule_id);
+		// w.id is ignored; answers the new window's id.
+		std::expected<long long, schedule_error> add_extra_credit(long long schedule_id, const extra_credit& w);
+		// w.id names the window, which must be this schedule's.
+		std::expected<void, schedule_error> update_extra_credit(long long schedule_id, const extra_credit& w);
+		std::expected<void, schedule_error> remove_extra_credit(long long schedule_id, long long window_id);
+
 		// All or nothing: the first account that is not a Student now refuses
 		// the whole assign, naming it. Anyone already assigned is skipped,
 		// their from date kept. Answers how many were newly assigned.

@@ -291,3 +291,51 @@ TEST_CASE("schedule rules: which months are drawn open", "[schedule_rules]")
 	CHECK(month_drawn_open(2027y / March, 2027y / February / 23));
 	CHECK_FALSE(month_drawn_open(2027y / March, 2027y / February / 22));
 }
+
+TEST_CASE("schedule rules: a window ends after it starts, on the same day", "[schedule_rules]")
+{
+	using attendance::extra_credit;
+	using attendance::window_refusal;
+	constexpr year_month_day day = 2027y / January / 4;
+	CHECK(window_refusal(extra_credit{.day = day, .start = 18h, .end = 15h}) == schedule_error::window_bad_times);
+	CHECK(window_refusal(extra_credit{.day = day, .start = 15h, .end = 15h}) == schedule_error::window_bad_times);
+	CHECK(window_refusal(extra_credit{.day = day, .start = -1min, .end = 15h}) == schedule_error::window_bad_times);
+	CHECK(window_refusal(extra_credit{.day = day, .start = 15h, .end = 1440min}) ==
+	      schedule_error::window_bad_times);
+	CHECK(window_refusal(extra_credit{.day = 2027y / February / 30, .start = 15h, .end = 18h}) ==
+	      schedule_error::bad_date);
+	CHECK_FALSE(window_refusal(extra_credit{.day = day, .start = 0min, .end = 1439min}).has_value());
+	// Made zero seconds long by the spring change, only with a zone to see it.
+	const auto*        chicago = std::chrono::locate_zone("America/Chicago");
+	const extra_credit gap{.day = 2027y / March / 14, .start = 2h + 10min, .end = 2h + 40min};
+	CHECK(window_refusal(gap, chicago) == schedule_error::window_bad_times);
+	CHECK_FALSE(window_refusal(gap).has_value());
+	CHECK_FALSE(
+	  window_refusal(extra_credit{.day = 2027y / March / 14, .start = 1h + 30min, .end = 3h + 30min}, chicago)
+	    .has_value());
+}
+
+TEST_CASE("schedule rules: a window all inside meetings", "[schedule_rules]")
+{
+	constexpr year_month_day       day = 2027y / January / 5;
+	const attendance::extra_credit w{.id = 1, .day = day, .start = 16h, .end = 18h};
+	CHECK(attendance::all_inside_meetings(w, {meeting_on(day, 15h, 17h, 1), meeting_on(day, 17h, 19h, 2)}));
+	CHECK_FALSE(attendance::all_inside_meetings(w, {meeting_on(day, 15h, 17h, 1)}));
+	const year_month_day other{sys_days{day} + days{1}};
+	CHECK_FALSE(attendance::all_inside_meetings(w, {meeting_on(other, 15h, 19h, 1)}));
+	CHECK(attendance::all_inside_meetings(w, {meeting_on(day, 16h, 18h, 1)}));
+	CHECK_FALSE(attendance::all_inside_meetings(w, {}));
+}
+
+TEST_CASE("schedule rules: the extra-credit refusals have their sentences", "[schedule_rules]")
+{
+	using attendance::schedule_refusal;
+	CHECK(schedule_refusal(schedule_error::window_bad_times) ==
+	      "An extra-credit window must end after it starts, on the same day.");
+	CHECK(schedule_refusal(schedule_error::all_in_meetings) ==
+	      "This time is all inside meetings, so it adds no extra credit.");
+	CHECK(schedule_refusal(schedule_error::too_many_windows) ==
+	      "A schedule can have at most 1,000 extra-credit windows.");
+	CHECK(schedule_refusal(schedule_error::window_gone) == "That extra-credit window no longer exists.");
+	CHECK(attendance::extra_credit_max == 1000);
+}

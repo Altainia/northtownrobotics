@@ -69,6 +69,36 @@ export async function addMeeting(page: Page, day: string, start: string, end: st
   await expectToast(page, 'Added the meeting.');
 }
 
+/**
+ * One extra-credit window through the Dates tab's Add extra credit… popup;
+ * answers the new window's id, the one row id the Dates tab did not have
+ * before. The page is on the schedule.
+ */
+export async function addExtraCredit(page: Page, day: string, start: string, end: string): Promise<string> {
+  await scheduleTab(page, 'dates');
+  const rowIds = () =>
+    page
+      .locator('#attendance-meetings tr[id^="attendance-extra-"]')
+      .evaluateAll((rows) => rows.map((row) => row.id.replace(/^attendance-extra-/, '')));
+  const before = await rowIds();
+  const dialog = page.locator('dialog#attendance-schedule-dialog');
+  await clickSettled(page, '#attendance-extra-new-open');
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('#attendance-extra-date')).toBeFocused();
+  await setForm(page, [
+    ['#attendance-extra-date', day],
+    ['#attendance-extra-start', start],
+    ['#attendance-extra-end', end],
+  ]);
+  await clickSettled(page, '#attendance-extra-save');
+  await expect(dialog).toBeHidden();
+  await expectToast(page, 'Added the extra-credit window.');
+  const added = (await rowIds()).filter((id) => !before.includes(id));
+  expect(added).toHaveLength(1);
+  expect(added[0]).toMatch(/^\d+$/);
+  return added[0];
+}
+
 /** Assigns one student from `from` through the Students tab's Assign students…. The page is on the schedule. */
 export async function assignStudent(page: Page, studentId: string, from: string) {
   await scheduleTab(page, 'students');
@@ -85,10 +115,11 @@ export async function assignStudent(page: Page, studentId: string, from: string)
 }
 
 /**
- * Removes the schedule called `name`, its meetings and its assignments, when
- * there is one. Straight from the server's database: nothing on the server
- * holds the schedules in memory, and the screens do not update in place, so a
- * page drawn after this reads the rows as they are. (A schedule's own Delete
+ * Removes the schedule called `name`, its meetings, its extra-credit windows
+ * and its assignments, when there is one. Straight from the server's
+ * database: nothing on the server holds the schedules in memory, and the
+ * screens do not update in place, so a page drawn after this reads the rows as
+ * they are. (A schedule's own Delete
  * schedule… is what the tests themselves press; this cleans up whatever a
  * failed test left, whatever state its page was left in.)
  */
@@ -99,6 +130,7 @@ export async function deleteScheduleIfPresent(page: Page, name: string) {
     const rows = db.prepare('select id from attendance_schedule where name = ?').all(name) as { id: number }[];
     for (const { id } of rows) {
       db.prepare('delete from attendance_meeting where schedule_id = ?').run(id);
+      db.prepare('delete from attendance_extra_credit where schedule_id = ?').run(id);
       db.prepare('delete from attendance_schedule_student where schedule_id = ?').run(id);
       db.prepare('delete from attendance_schedule where id = ?').run(id);
     }

@@ -21,6 +21,8 @@ namespace attendance
 {
 	inline constexpr std::size_t schedule_name_max = 80, meetings_per_schedule_max = 1000;
 	inline constexpr int         default_threshold = 80, max_pattern_days = 366;
+	// Extra-credit windows a schedule may hold, apart from its meetings.
+	inline constexpr int extra_credit_max = 1000;
 
 	enum class schedule_error
 	{
@@ -40,6 +42,10 @@ namespace attendance
 		nothing_to_add,
 		not_a_student,
 		not_assigned,
+		window_bad_times,
+		all_in_meetings,
+		too_many_windows,
+		window_gone,
 		failed,
 	};
 
@@ -74,8 +80,19 @@ namespace attendance
 	std::optional<meeting> first_overlap(const meeting& m, const std::vector<meeting>& existing,
 	                                     long long except_id = 0);
 
+	// Every wall minute of the window is inside one of the meetings on its
+	// day (meetings on other days ignored): it would add no extra credit.
+	// The one rule for "inside meetings": decided on wall minutes, as the
+	// store refuses a window, never on instants.
+	bool all_inside_meetings(const extra_credit& w, const std::vector<meeting>& meetings);
+
 	// bad_times when a time is outside 0..1439 or end <= start.
 	std::optional<schedule_error> meeting_refusal(const meeting& m);
+
+	// bad_date for a day that is not a date; window_bad_times when a time is
+	// outside 0..1439, end <= start, or (given a zone) the spring change
+	// makes the window no time at all (collapses, below).
+	std::optional<schedule_error> window_refusal(const extra_credit& w, const time_zone* zone = nullptr);
 
 	// std::chrono::weekday has no operator<, so a set of them needs an
 	// order: Sunday first, as c_encoding() counts.

@@ -26,8 +26,9 @@ namespace auth
 namespace attendance
 {
 	// The attendance domain's newest schema version. 2 added
-	// attendance_schedule, attendance_meeting and attendance_schedule_student.
-	inline constexpr int attendance_schema_version = 2;
+	// attendance_schedule, attendance_meeting and attendance_schedule_student;
+	// 3 added attendance_extra_credit.
+	inline constexpr int attendance_schema_version = 3;
 
 	// A student's school ID: exactly six ASCII digits (global constraint).
 	// Kept as typed, so leading zeros survive ("004211").

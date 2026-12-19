@@ -9,6 +9,7 @@ import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm } from '
 import { expectTabKeepsPlace } from '../scroll-watch';
 import { expectToast, toast } from '../toasts';
 import {
+  addExtraCredit,
   addMeeting,
   assignStudent,
   deleteScheduleIfPresent,
@@ -1044,6 +1045,197 @@ test("each schedule form's Save is disabled until a change, and again once it is
     await cleanUp(
       () => deleteScheduleIfPresent(page, name),
       () => deleteAccountIfPresent(page, username),
+      () => context.close(),
+    );
+  }
+});
+
+// ---- Extra credit (spec 2026-12-18-extra-credit) ----------------------------
+
+test('a coach adds, edits and removes an extra-credit window, and the card counts it', async ({ browser }) => {
+  test.setTimeout(300_000);
+  const tag = Date.now().toString(36);
+  const made: { name?: string; username?: string } = {};
+  const { context, page } = await adminPage(browser);
+  let student: { context: BrowserContext; page: Page } | undefined;
+  try {
+    const planted = await plantLettering(page, tag, made);
+    const sid = planted.scheduleId;
+    // Yesterday has no meeting: a window there, 10:00–11:00 am.
+    const yesterday = daysBefore(chicagoDay(new Date()), 1);
+    const monthFold = `attendance-meetings-${yesterday.slice(0, 7)}-fold`;
+    await gotoSettled(page, `/attendance/schedules/${sid}/dates`);
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+
+    // A window wholly inside a meeting is refused on Starts at, the popup open.
+    const dialog = page.locator('dialog#attendance-schedule-dialog');
+    await clickSettled(page, '#attendance-extra-new-open');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: 'Add extra credit' })).toBeVisible();
+    await expect(page.locator('#attendance-extra-date')).toBeFocused();
+    await setForm(page, [
+      ['#attendance-extra-date', planted.days.absent],
+      ['#attendance-extra-start', '15:30'],
+      ['#attendance-extra-end', '16:30'],
+    ]);
+    await clickSettled(page, '#attendance-extra-save');
+    await expect(page.locator('#attendance-extra-start-error')).toHaveText(
+      'This time is all inside meetings, so it adds no extra credit.',
+    );
+    await expect(page.locator('#attendance-extra-start')).toHaveAttribute('aria-invalid', 'true');
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    // The typing asks before it is discarded.
+    await expect(page.locator('#attendance-schedule-dialog-discard')).toBeVisible();
+    await clickSettled(page, '#attendance-schedule-dialog-discard');
+    await expect(dialog).toBeHidden();
+
+    // Added: its row, tagged, in its month.
+    const eid = await addExtraCredit(page, yesterday, '10:00', '11:00');
+    await openScheduleFold(page, monthFold);
+    const row = page.locator(`#attendance-extra-${eid}`);
+    await expect(row.locator('.attendance-extra-tag')).toHaveText('Extra credit');
+    await expect(row).toContainText('10:00 am – 11:00 am');
+    await expect(page.locator('#attendance-schedule-facts')).toContainText(', 1 extra-credit window');
+
+    // Edit moves its end.
+    await clickSettled(page, `#attendance-extra-${eid}-edit`);
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: 'Edit extra credit' })).toBeVisible();
+    await expect(page.locator('#attendance-extra-end')).toHaveValue('11:00');
+    await setForm(page, [['#attendance-extra-end', '11:30']]);
+    await clickSettled(page, '#attendance-extra-save');
+    await expect(dialog).toBeHidden();
+    await expectToast(page, 'Saved.');
+    await expect(row).toContainText('10:00 am – 11:30 am');
+    await expect(page.locator(`#attendance-extra-${eid}-edit`)).toBeFocused();
+
+    // A visit 10:00–11:00 that day: an hour of extra credit, beside the
+    // paired hour at the forgotten day's meeting.
+    for (const time of ['10:00', '11:00']) {
+      await addOnDayPage(page, planted.studentId, yesterday, time);
+    }
+    await gotoSettled(page, `/attendance/student/${planted.studentId}`);
+    const card = page.locator(`#lettering-${sid}`);
+    await expect(page.locator(`#lettering-${sid}-credited`)).toHaveText('2 h');
+    await expect(page.locator(`#lettering-${sid}-extra`)).toHaveText('Includes 1 h of extra credit.');
+    const windowRow = card.locator('tbody tr', { has: page.locator(`#lettering-${sid}-correct-extra-${eid}`) });
+    await expect(windowRow.locator('td').first()).toHaveText('Extra credit');
+    await expect(windowRow.locator('td').nth(1)).toHaveText('1 h');
+
+    // The student reads the same line in their own fold.
+    student = await claimedContext(browser, planted.studentClaim, planted.username);
+    const me = student.page;
+    await gotoSettled(me, '/attendance/me');
+    const fold = me.locator('#lettering details.record-lettering');
+    await fold.locator('> summary').click();
+    await expect(fold).toHaveAttribute('open', /.*/);
+    await expect(me.locator(`#lettering-${sid}-extra`)).toHaveText('Includes 1 h of extra credit.');
+    await expect(me.locator(`#lettering-${sid}`)).toContainText('Extra credit');
+
+    // Remove asks first, safe first; then the row is gone, and the card's line.
+    await gotoSettled(page, `/attendance/schedules/${sid}/dates`);
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+    await openScheduleFold(page, monthFold);
+    const confirm = page.locator('dialog#attendance-schedule-confirm');
+    await clickSettled(page, `#attendance-extra-${eid}-remove`);
+    await expect(confirm).toBeVisible();
+    await expect(confirm.getByRole('heading', { name: 'Remove this extra-credit window?' })).toBeVisible();
+    await expect(page.locator('#attendance-extra-remove-explanation')).toHaveText('Students lose the credit it gave them.');
+    await expect(page.locator('#attendance-extra-remove-safe')).toHaveText('Keep it');
+    await expect(page.locator('#attendance-extra-remove-safe')).toBeFocused();
+    await clickSettled(page, '#attendance-extra-remove-action');
+    await expect(confirm).toBeHidden();
+    await expectToast(page, 'Removed the extra-credit window.');
+    await expect(page.locator(`#attendance-extra-${eid}`)).toHaveCount(0);
+    await expect(page.locator('#attendance-schedule-facts')).not.toContainText('extra-credit');
+
+    await gotoSettled(page, `/attendance/student/${planted.studentId}`);
+    await expect(page.locator(`#lettering-${sid}-credited`)).toHaveText('1 h');
+    await expect(page.locator(`#lettering-${sid}-extra`)).toHaveCount(0);
+    await expect(card).not.toContainText('Extra credit');
+  } finally {
+    await cleanUp(
+      async () => student?.context.close(),
+      () => removeLettering(page, made),
+      () => context.close(),
+    );
+  }
+});
+
+test('without scripts extra credit is added, edited and removed through its pages', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const name = `E2E lettering ${Date.now().toString(36)}`;
+  const { context, page } = await adminPage(browser);
+  const plainContext = await browser.newContext({ storageState: letteringAdminStateFile, javaScriptEnabled: false });
+  markUnscripted(plainContext);
+  try {
+    const id = await newSchedule(page, name);
+    await addMeeting(page, '2027-06-12', '09:00', '12:00');
+    const plain = await plainContext.newPage();
+    const onDates = new RegExp(`/attendance/schedules/${id}/dates(\\?wtd=[^&]+)?$`);
+    const fold = 'attendance-meetings-2027-06-fold';
+    await gotoSettled(plain, `/attendance/schedules/${id}/dates`);
+
+    // Add extra credit… is a page; time inside the meeting is refused there.
+    await plain.locator('#attendance-extra-new-open').click();
+    await expect(plain).toHaveURL(new RegExp(`/attendance/schedules/${id}/extra/new(\\?wtd=[^&]+)?$`));
+    await expect(plain.locator('#attendance-extra-form-heading')).toHaveText('Add extra credit');
+    await submitForm(
+      plain,
+      [
+        ['#attendance-extra-date', '2027-06-12'],
+        ['#attendance-extra-start', '10:00'],
+        ['#attendance-extra-end', '11:00'],
+      ],
+      '#attendance-extra-save',
+    );
+    await expect(plain.locator('#attendance-extra-start-error')).toHaveText(
+      'This time is all inside meetings, so it adds no extra credit.',
+    );
+    await expect(plain.locator('#attendance-extra-start')).toHaveValue('10:00');
+    await submitForm(
+      plain,
+      [
+        ['#attendance-extra-date', '2027-06-12'],
+        ['#attendance-extra-start', '13:00'],
+        ['#attendance-extra-end', '14:00'],
+      ],
+      '#attendance-extra-save',
+    );
+    await expect(plain).toHaveURL(onDates);
+    await expect(toast(plain, 'Added the extra-credit window.')).toBeVisible();
+    await openScheduleFold(plain, fold);
+    const row = plain.locator('#attendance-meetings tr[id^="attendance-extra-"]');
+    await expect(row).toHaveCount(1);
+    await expect(row.locator('.attendance-extra-tag')).toHaveText('Extra credit');
+    const eid = ((await row.getAttribute('id')) ?? '').match(/^attendance-extra-(\d+)$/)?.[1] ?? '';
+    expect(eid).toMatch(/^\d+$/);
+    await expect(plain.locator(`#${fold} > details > summary`)).toContainText('(1 meeting, 1 extra credit)');
+
+    // Edit is a page of its own.
+    await plain.locator(`#attendance-extra-${eid}-edit`).click();
+    await expect(plain).toHaveURL(new RegExp(`/attendance/schedules/${id}/extra/${eid}(\\?wtd=[^&]+)?$`));
+    await expect(plain.locator('#attendance-extra-form-heading')).toHaveText('Edit extra credit');
+    await expect(plain.locator('#attendance-extra-end')).toHaveValue('14:00');
+    await submitForm(plain, [['#attendance-extra-end', '14:30']], '#attendance-extra-save');
+    await expect(plain).toHaveURL(onDates);
+    await expect(toast(plain, 'Saved.')).toBeVisible();
+    await openScheduleFold(plain, fold);
+    await expect(plain.locator(`#attendance-extra-${eid}`)).toContainText('1:00 pm – 2:30 pm');
+
+    // Remove: asked in place, safe first, then removed.
+    await plain.locator(`#attendance-extra-${eid}-remove`).click();
+    await expect(plain.locator('#attendance-extra-remove-question')).toHaveText('Remove this extra-credit window?');
+    await expect(plain.locator('#attendance-extra-remove-safe')).toHaveAttribute('autofocus', /.*/);
+    await plain.locator('#attendance-extra-remove-action').click();
+    await expect(plain).toHaveURL(onDates);
+    await expect(toast(plain, 'Removed the extra-credit window.')).toBeVisible();
+    await expect(plain.locator('#attendance-meetings tr[id^="attendance-extra-"]')).toHaveCount(0);
+  } finally {
+    await cleanUp(
+      () => plainContext.close(),
+      () => deleteScheduleIfPresent(page, name),
       () => context.close(),
     );
   }

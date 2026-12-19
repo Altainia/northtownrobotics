@@ -36,10 +36,14 @@ namespace attendance
 	// /attendance/schedules/<id>/dates, holds the Meetings (by month, with
 	// Edit and Remove; "Add meetings from a pattern…", two steps: Next shows
 	// the count, Add adds; "Add one meeting…"). A meeting's press returns to
-	// Dates, a student's to Students. /attendance/schedules/<id>/
-	// edit, .../meetings/pattern, .../meetings/new, .../meetings/<mid>,
-	// .../students/assign and .../students/<uid> are the same screen in
-	// another mode: that form as a page, for a browser without JavaScript.
+	// Dates, a student's to Students. The Dates tab also lists the extra-
+	// credit windows (spec 2026-12-18-extra-credit-design.md) among the
+	// meetings, each tagged "Extra credit" with Edit and Remove ("Add extra
+	// credit…"); a window's press returns to Dates too. /attendance/
+	// schedules/<id>/edit, .../meetings/pattern, .../meetings/new,
+	// .../meetings/<mid>, .../extra/new, .../extra/<eid>, .../students/assign
+	// and .../students/<uid> are the same screen in another mode: that form
+	// as a page, for a browser without JavaScript.
 	//
 	// Its one popup (#attendance-schedule-dialog) and its one question
 	// (#attendance-schedule-confirm) are built in the constructor and
@@ -51,9 +55,10 @@ namespace attendance
 	public:
 		// page: the schedule's Students tab; dates: its Dates tab; edit: its
 		// name and threshold; pattern, meeting_new and meeting: the pattern,
-		// Add one meeting and a meeting's Edit as pages; assign and student:
+		// Add one meeting and a meeting's Edit as pages; extra_new and extra:
+		// Add extra credit and a window's Edit as pages; assign and student:
 		// Assign students and a student's Change… as pages (`item` names the
-		// meeting or the student).
+		// meeting, the window or the student).
 		enum class mode
 		{
 			page,
@@ -62,6 +67,8 @@ namespace attendance
 			pattern,
 			meeting_new,
 			meeting,
+			extra_new,
+			extra,
 			assign,
 			student,
 		};
@@ -93,6 +100,15 @@ namespace attendance
 		void fill_meeting_for_test(std::string date, std::string start, std::string end);
 		void save_meeting_for_test() { save_meeting(); }
 		void remove_meeting_for_test(long long mid) { remove_pressed(mid); }
+
+		// The extra-credit windows' seams: open "Add extra credit…" or a
+		// window's Edit, fill its fields, press Save; press a window's Remove
+		// (which asks).
+		void open_extra_new_for_test() { open_extra(0); }
+		void open_extra_edit_for_test(long long eid) { open_extra(eid); }
+		void fill_extra_for_test(std::string date, std::string start, std::string end);
+		void save_extra_for_test() { save_extra(); }
+		void remove_extra_for_test(long long eid) { remove_extra_pressed(eid); }
 
 		// The students' seams: open "Assign students…", tick a student, set
 		// its from date, press Assign; open a student's Change…, press its
@@ -128,15 +144,22 @@ namespace attendance
 
 		void draw_meetings(Wt::WContainerWidget* host);
 		// A month's fold: drawn open by month_drawn_open unless the person
-		// left it otherwise, today's meeting tinted and tagged, or a row in
-		// today's place when it has none.
-		void draw_month(Wt::WContainerWidget* section, const std::vector<meeting>& month, const time_zone* zone,
-		                year_month_day today);
+		// left it otherwise, its meetings and windows by day and time,
+		// today's tinted and tagged, or a row in today's place when it has no
+		// meeting.
+		void draw_month(Wt::WContainerWidget* section, const std::vector<meeting>& month,
+		                const std::vector<extra_credit>& windows, const time_zone* zone, year_month_day today);
+		// A window's row in its month's table: the date and times, the tag,
+		// "Inside a meeting: adds nothing" when the month's meetings cover
+		// it, its length, Edit and Remove.
+		void draw_extra_row(Wt::WContainerWidget* rows, const extra_credit& w, const std::vector<meeting>& month,
+		                    const time_zone* zone, year_month_day today);
 
 		// The pattern's form and the one meeting's form, into `holder`: the
 		// popup's fresh div, or the page.
 		void draw_pattern_form(Wt::WContainerWidget* holder);
 		void draw_meeting_form(Wt::WContainerWidget* holder);
+		void draw_extra_form(Wt::WContainerWidget* holder);
 		// Draws the open form again with `draw_form`: the popup refilled, or
 		// the page rebuilt.
 		void redraw_form(void (schedule_page::*draw_form)(Wt::WContainerWidget*));
@@ -146,6 +169,7 @@ namespace attendance
 		// Copies what is typed into the drafts the forms are drawn from.
 		void capture_pattern();
 		void capture_meeting();
+		void capture_extra();
 
 		void             open_pattern();
 		void             pattern_next();
@@ -161,6 +185,14 @@ namespace attendance
 		void focus_after_question(const std::string& id, std::string_view fallback);
 		// The meeting being edited was removed elsewhere.
 		void meeting_gone(ui::modal_dialog* dialog);
+
+		void             open_extra(long long eid);
+		void             save_extra();
+		void             remove_extra_pressed(long long eid);
+		void             remove_extra_confirmed(long long eid);
+		ui::confirmation remove_extra_question(long long eid);
+		// The window being edited or removed was removed elsewhere.
+		void extra_gone(ui::modal_dialog* dialog);
 		// The schedule's own page, on either tab: its forms are popups.
 		bool in_popup() const { return m_mode == mode::page || m_mode == mode::dates; }
 		// The popup's body emptied and a fresh holder in it, with the popup's
@@ -213,11 +245,15 @@ namespace attendance
 		Wt::WPushButton* m_delete_open{nullptr};
 		Wt::WWidget*     m_pattern_open{nullptr};
 		Wt::WWidget*     m_meeting_new_open{nullptr};
+		Wt::WWidget*     m_extra_new_open{nullptr};
 		// Without JavaScript: the delete question is drawn in place.
 		bool m_asking_delete{false};
 		// Without JavaScript: the meeting whose Remove question is drawn in
 		// place, or 0.
 		long long m_asking_remove{0};
+		// Without JavaScript: the window whose Remove question is drawn in
+		// place, or 0.
+		long long m_asking_extra_remove{0};
 
 		// What the pattern's form is drawn from, kept across its two steps.
 		struct pattern_draft
@@ -249,6 +285,16 @@ namespace attendance
 		};
 		meeting_draft  m_meeting;
 		meeting_fields m_meeting_fields;
+
+		// What a window's form is drawn from (extra_id 0 adds), in fields
+		// shaped as the meeting form's.
+		struct extra_draft
+		{
+			long long   extra_id{0};
+			std::string date, start, end;
+		};
+		extra_draft    m_extra;
+		meeting_fields m_extra_fields;
 
 		Wt::WWidget* m_assign_open{nullptr};
 		// Without JavaScript: the student whose Remove question is drawn in

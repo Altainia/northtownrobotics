@@ -414,3 +414,15 @@ html:not([data-scripted]) .lettering-chart-block .icon-tooltip {
 #lettering-note {
   margin: v.$space-sm 0 0;
 }
+
+// A window's row on the Dates tab (spec 2026-12-18-extra-credit-design.md):
+// its "Extra credit" tag after the times, and, when meetings cover it now,
+// "Inside a meeting: adds nothing" on a line of its own.
+.attendance-extra-tag {
+  margin-inline-start: v.$space-xs;
+}
+
+.attendance-extra-note {
+  display: block;
+  font-style: italic;
+}

@@ -23,6 +23,14 @@ namespace attendance
 		                           .end_day    = std::nullopt};
 	}
 
+	display::event_span span_of(const extra_credit& w)
+	{
+		return display::event_span{.start_day  = w.day,
+		                           .start_time = std::chrono::seconds{w.start},
+		                           .end_time   = std::chrono::seconds{w.end},
+		                           .end_day    = std::nullopt};
+	}
+
 	std::string percent(std::optional<int> value, std::string_view none)
 	{
 		return value.has_value() ? std::to_string(*value) + "%" : std::string{none};
@@ -159,6 +167,58 @@ namespace attendance
 			return out;
 		}
 
+		// A window's Credited cell: the hours earned, never a share of
+		// anything: "1 h 20 min", "0 min · Needs a sign-out".
+		std::string earned_text(const extra_result& x)
+		{
+			return x.needs_sign_out ? format_hours(x.earned) + " · Needs a sign-out" : format_hours(x.earned);
+		}
+
+		// A window the card lists: ended, and it earned something or needs
+		// a sign-out.
+		bool listed(const extra_result& x)
+		{
+			return x.phase == meeting_phase::ended && (x.earned.count() > 0 || x.needs_sign_out);
+		}
+
+		// A row of a card's table: a meeting or a listed window.
+		struct card_row
+		{
+			const meeting_result* meeting{nullptr};
+			const extra_result*   extra{nullptr};
+
+			year_month_day       day() const { return meeting != nullptr ? meeting->m.day : extra->w.day; }
+			std::chrono::minutes start() const { return meeting != nullptr ? meeting->m.start : extra->w.start; }
+		};
+
+		// The meetings `take` keeps and the listed windows, oldest first by
+		// (day, start), a meeting before a window at the same time.
+		template<class Take>
+		std::vector<card_row> merged_rows(const card_input& in, Take take)
+		{
+			std::vector<card_row> rows;
+			for(const auto& r: in.results)
+			{
+				if(take(r))
+				{
+					rows.push_back(card_row{.meeting = &r, .extra = nullptr});
+				}
+			}
+			for(const auto& x: in.extras)
+			{
+				if(listed(x))
+				{
+					rows.push_back(card_row{.meeting = nullptr, .extra = &x});
+				}
+			}
+			std::ranges::stable_sort(rows, [](const card_row& a, const card_row& b) {
+				const auto da = std::chrono::sys_days{a.day()};
+				const auto db = std::chrono::sys_days{b.day()};
+				return da != db ? da < db : a.start() < b.start();
+			});
+			return rows;
+		}
+
 		void add_figures(Wt::WContainerWidget* card, const std::string& prefix, const figures& f)
 		{
 			auto* const list = add_box(card, "ul", "lettering-figures");
@@ -248,13 +308,27 @@ namespace attendance
 				mark->setAttributeValue("aria-hidden", "true");
 				ui::add_text(item, words);
 			}
+			if(chart.includes_extra)
+			{
+				// Words alone: what the running line holds, not a mark.
+				auto* const item = add_box(legend, "li", "lettering-legend-item");
+				ui::add_text(item, "Includes extra credit");
+			}
+		}
+
+		// Whether a table of `rows` lists a window, so its caption names both.
+		bool lists_extra(const std::vector<card_row>& rows)
+		{
+			return std::ranges::any_of(rows, [](const card_row& row) { return row.extra != nullptr; });
 		}
 
 		// A table of `rows` (the chart's text): Meeting, Scheduled, Credited,
-		// and, when `correct` is given, Correct… on each that has started.
-		void add_meetings_table(Wt::WContainerWidget* parent, const std::string& caption,
-		                        const std::vector<const meeting_result*>& rows, const card_input& in,
-		                        const std::function<void(Wt::WContainerWidget*, const meeting_result&)>* correct)
+		// and, when `correct` is given, Correct… on each meeting that has
+		// started and each window. A window's Scheduled cell is "Extra
+		// credit": it adds to credited time, never to scheduled time.
+		void add_meetings_table(Wt::WContainerWidget* parent, const std::string& prefix, const std::string& caption,
+		                        const std::vector<card_row>& rows, const card_input& in,
+		                        const std::function<void(Wt::WContainerWidget*, const correct_row&)>* correct)
 		{
 			Wt::WContainerWidget* header = nullptr;
 			auto* const body = ui::add_scrolling_table(parent, caption, &header, "admin-table lettering-table");
@@ -266,30 +340,56 @@ namespace attendance
 			{
 				ui::add_header_cell(header, "Correct");
 			}
-			for(const auto* r: rows)
+			for(const auto& row: rows)
 			{
 				auto* const tr = ui::add_row(body);
-				ui::add_row_header(tr, display::event_when(span_of(r->m), in.formats, in.this_year));
-				ui::add_cell(tr, format_hours(r->length));
-				ui::add_cell(tr, credited_text(*r));
+				if(const auto* const r = row.meeting; r != nullptr)
+				{
+					const auto when = display::event_when(span_of(r->m), in.formats, in.this_year);
+					ui::add_row_header(tr, when);
+					ui::add_cell(tr, format_hours(r->length));
+					ui::add_cell(tr, credited_text(*r));
+					if(correct != nullptr)
+					{
+						auto* const cell = ui::add_data_cell(tr, "lettering-actions");
+						if(r->phase != meeting_phase::to_come)
+						{
+							(*correct)(
+							  cell,
+							  correct_row{.day = r->m.day, .id = prefix + "-correct-" + std::to_string(r->m.id), .when = when});
+						}
+					}
+					continue;
+				}
+				const auto& x    = *row.extra;
+				const auto  when = display::event_when(span_of(x.w), in.formats, in.this_year);
+				ui::add_row_header(tr, when);
+				ui::add_cell(tr, "Extra credit");
+				ui::add_cell(tr, earned_text(x));
 				if(correct != nullptr)
 				{
 					auto* const cell = ui::add_data_cell(tr, "lettering-actions");
-					if(r->phase != meeting_phase::to_come)
-					{
-						(*correct)(cell, *r);
-					}
+					(*correct)(
+					  cell,
+					  correct_row{.day = x.w.day, .id = prefix + "-correct-extra-" + std::to_string(x.w.id), .when = when});
 				}
 			}
 		}
 	} // namespace
 
 	lettering_chart build_lettering_chart(const std::vector<meeting_result>& results, int threshold,
-	                                      const display::date_format& formats, std::chrono::year this_year)
+	                                      const display::date_format& formats, std::chrono::year this_year,
+	                                      const std::vector<extra_result>& extras)
 	{
 		lettering_chart out;
-		out.threshold      = threshold;
-		const auto running = running_percent(results);
+		out.threshold = threshold;
+		// Only when a window's credit joined a point of the line: with no
+		// ended meeting there is no point for it to join (running_percent).
+		out.includes_extra =
+		  std::ranges::any_of(results, [](const meeting_result& r) { return r.phase == meeting_phase::ended; }) &&
+		  std::ranges::any_of(
+		    extras, [](const extra_result& x) { return x.phase == meeting_phase::ended && x.earned.count() > 0; });
+		const auto running = running_percent(results, extras);
 		for(std::size_t i = 0; i < results.size(); ++i)
 		{
 			const auto& r     = results[i];
@@ -334,15 +434,24 @@ namespace attendance
 		ui::add_heading(card, heading_tag, coach ? "Lettering: " + in.schedule.name : in.schedule.name)
 		  ->setId(prefix + "-heading");
 
+		const auto* const correct = coach && in.add_correct ? &in.add_correct : nullptr;
+
 		if(in.results.empty())
 		{
 			ui::add_paragraph(card,
 			                  "No meetings from " + display::short_date(in.assigned.from, in.formats, true) + " on.")
 			  ->setId(prefix + "-none");
+			// Extra credit with no meetings: still listed, newest first.
+			auto rows = merged_rows(in, [](const meeting_result&) { return false; });
+			if(!rows.empty())
+			{
+				std::ranges::reverse(rows);
+				add_meetings_table(card, prefix, "Extra credit, newest first", rows, in, correct);
+			}
 			return card;
 		}
 
-		const auto f         = figures_of(in.results);
+		const auto f         = figures_of(in.results, in.extras);
 		const auto threshold = in.schedule.threshold;
 		const auto last_day  = in.results.back().m.day;
 		const auto by        = headline_day(last_day, in.formats, in.this_year);
@@ -368,19 +477,22 @@ namespace attendance
 		}
 
 		add_figures(card, prefix, f);
-		add_chart(card, prefix, build_lettering_chart(in.results, threshold, in.formats, in.this_year), sub);
-
-		const auto* const correct = coach && in.add_correct ? &in.add_correct : nullptr;
-
-		// Recent meetings: the five latest that have started, newest first.
-		ui::add_heading(card, sub, "Recent meetings")->setId(prefix + "-recent-heading");
-		std::vector<const meeting_result*> recent;
-		for(auto it = in.results.rbegin(); it != in.results.rend() && recent.size() < 5; ++it)
+		if(f.extra_credited.count() > 0)
 		{
-			if(it->phase != meeting_phase::to_come)
-			{
-				recent.push_back(&*it);
-			}
+			ui::add_paragraph(card, "Includes " + format_hours(f.extra_credited) + " of extra credit.")
+			  ->setId(prefix + "-extra");
+		}
+		add_chart(card, prefix, build_lettering_chart(in.results, threshold, in.formats, in.this_year, in.extras),
+		          sub);
+
+		// Recent meetings: the five latest rows that have started (listed
+		// windows among them), newest first.
+		ui::add_heading(card, sub, "Recent meetings")->setId(prefix + "-recent-heading");
+		auto recent = merged_rows(in, [](const meeting_result& r) { return r.phase != meeting_phase::to_come; });
+		std::ranges::reverse(recent);
+		if(recent.size() > 5)
+		{
+			recent.resize(5);
 		}
 		if(recent.empty())
 		{
@@ -388,19 +500,21 @@ namespace attendance
 		}
 		else
 		{
-			add_meetings_table(card, "Recent meetings, newest first", recent, in, correct);
+			add_meetings_table(card, prefix,
+			                   lists_extra(recent) ? "Recent meetings and extra credit, newest first"
+			                                       : "Recent meetings, newest first",
+			                   recent, in, correct);
 		}
 
-		// Every meeting, oldest first (the chart's order): the chart's text.
-		auto* const                        all = ui::add_disclosure(card, prefix + "-all", "lettering-all",
-		                                                            "Show all " + meetings_count(in.results.size()), false);
-		std::vector<const meeting_result*> every;
-		every.reserve(in.results.size());
-		for(const auto& r: in.results)
-		{
-			every.push_back(&r);
-		}
-		add_meetings_table(all, "Every meeting, oldest first", every, in, nullptr);
+		// Every meeting, oldest first (the chart's order), with the listed
+		// windows: the chart's text. The summary counts meetings only.
+		auto* const all   = ui::add_disclosure(card, prefix + "-all", "lettering-all",
+		                                       "Show all " + meetings_count(in.results.size()), false);
+		const auto  every = merged_rows(in, [](const meeting_result&) { return true; });
+		add_meetings_table(all, prefix,
+		                   lists_extra(every) ? "Every meeting and extra credit, oldest first"
+		                                      : "Every meeting, oldest first",
+		                   every, in, nullptr);
 		return card;
 	}
 
@@ -408,43 +522,34 @@ namespace attendance
 	                                  card_viewer viewer, sys_seconds now, const time_zone* zone,
 	                                  const display::date_format& formats)
 	{
-		const auto                        assigned = schedules.assignments_for(user_id);
-		std::vector<std::vector<meeting>> meetings;
-		std::optional<year_month_day>     first;
-		std::optional<year_month_day>     last;
+		const auto                             assigned = schedules.assignments_for(user_id);
+		std::vector<std::vector<meeting>>      meetings;
+		std::vector<std::vector<extra_credit>> windows;
+		std::optional<day_span>                span;
 		for(const auto& [schedule, a]: assigned)
 		{
 			meetings.push_back(schedules.meetings_of(schedule.id));
-			// meetings_of is by day.
-			if(const auto& m = meetings.back(); !m.empty())
-			{
-				if(!first.has_value() || std::chrono::sys_days{m.front().day} < std::chrono::sys_days{*first})
-				{
-					first = m.front().day;
-				}
-				if(!last.has_value() || std::chrono::sys_days{m.back().day} > std::chrono::sys_days{*last})
-				{
-					last = m.back().day;
-				}
-			}
+			windows.push_back(schedules.extra_credit_of(schedule.id));
+			span = days_spanned(meetings.back(), windows.back(), span);
 		}
-		// One read over every meeting's day, each day whole, so derive_day
-		// sees it as the record does.
-		const auto entries   = first.has_value() ? store.entries_for(user_id, day_bounds(*first, zone).first,
-		                                                             day_bounds(*last, zone).second)
-		                                         : std::vector<entry_view>{};
+		// One read over every meeting's and window's day, each day whole, so
+		// derive_day sees it as the record does.
+		const auto entries   = span.has_value() ? store.entries_for(user_id, day_bounds(span->first, zone).first,
+		                                                            day_bounds(span->last, zone).second)
+		                                        : std::vector<entry_view>{};
 		const auto this_year = local_day(now, zone).year();
 
 		std::vector<card_input> out;
 		for(std::size_t i = 0; i < assigned.size(); ++i)
 		{
 			const auto& [schedule, a] = assigned[i];
-			out.push_back(card_input{.schedule    = schedule,
-			                         .assigned    = a,
-			                         .results     = results_for(meetings[i], a.from, entries, now, zone),
-			                         .viewer      = viewer,
-			                         .formats     = formats,
-			                         .this_year   = this_year,
+			out.push_back(card_input{.schedule  = schedule,
+			                         .assigned  = a,
+			                         .results   = results_for(meetings[i], a.from, entries, now, zone),
+			                         .extras    = extra_results_for(windows[i], meetings[i], a.from, entries, now, zone),
+			                         .viewer    = viewer,
+			                         .formats   = formats,
+			                         .this_year = this_year,
 			                         .add_correct = {}});
 		}
 		return out;

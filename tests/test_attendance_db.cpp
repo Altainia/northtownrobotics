@@ -586,10 +586,10 @@ TEST_CASE("the attendance domain opens fresh, and a reopen is a no-op")
 		sam = users.find_user("sam")->id;
 		REQUIRE_FALSE(store.assign_number(sam, "001234").has_value());
 	}
-	for(const auto* table:
-	    {"attendance_number", "attendance_number_history", "attendance_entry", "attendance_void",
-	     "attendance_correction_log", "attendance_notice_seen", "attendance_terminal", "attendance_roster_change",
-	     "attendance_refused", "attendance_schedule", "attendance_meeting", "attendance_schedule_student"})
+	for(const auto* table: {"attendance_number", "attendance_number_history", "attendance_entry", "attendance_void",
+	                        "attendance_correction_log", "attendance_notice_seen", "attendance_terminal",
+	                        "attendance_roster_change", "attendance_refused", "attendance_schedule",
+	                        "attendance_meeting", "attendance_schedule_student", "attendance_extra_credit"})
 	{
 		INFO(table);
 		CHECK(
@@ -603,10 +603,10 @@ TEST_CASE("the attendance domain opens fresh, and a reopen is a no-op")
 	CHECK(again.number_of(sam) == "001234");
 	CHECK(again.roster_after(0).changes.size() == 1);
 	// The indexes are there (six unique, and one for the bell's and the
-	// record's lookups; then the schedules' two unique and two lookups), and
+	// record's lookups; then the schedules' two unique and two lookups, then extra credit's one), and
 	// creating them again was harmless.
 	CHECK(count_rows(file.path(), "select count(*) from sqlite_master where type = 'index' and name like "
-	                              "'idx_attendance_%'") == 11);
+	                              "'idx_attendance_%'") == 12);
 	CHECK(count_rows(file.path(), "select count(*) from sqlite_master where type = 'index' and "
 	                              "name = 'idx_attendance_notice_seen_day' and sql like 'CREATE UNIQUE%'") == 1);
 }

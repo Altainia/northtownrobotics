@@ -16,6 +16,7 @@
 #include "attendance_record_fixture.hpp"
 #include "attendance/attendance_routes.hpp"
 #include "attendance/lettering.hpp"
+#include "attendance/lettering_card.hpp"
 #include "attendance/schedule_db.hpp"
 #include "attendance/schedule_page.hpp"
 #include "attendance/schedules_view.hpp"
@@ -583,6 +584,103 @@ TEST_CASE("the at-risk table puts the furthest behind first", "[schedules_view]"
 	CHECK(text_of(*widget, "attendance-schedule-facts") ==
 	      "Needs 80% of scheduled time · Nov 16, 2026 to Nov 30, 2026 · "
 	      "6 meetings");
+}
+
+TEST_CASE("extra credit after the last meeting reaches the figures", "[schedules_view][extra]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	const auto                 amy = student(f.r, "amy", "Amy");
+	const auto                 bo  = student(f.r, "bo", "Bo");
+	const auto                 id  = *f.schedules.create("Build season", "80");
+	for(const auto day: {2026y / November / 16, 2026y / November / 17})
+	{
+		REQUIRE(f.schedules.add_meeting(id, attendance::meeting{.day = day, .start = 15h, .end = 18h}));
+	}
+	// A Saturday window after both meetings; Amy and Bo came only to it.
+	const auto saturday = 2026y / November / 21;
+	REQUIRE(f.schedules.add_extra_credit(id, attendance::extra_credit{.day = saturday, .start = 10h, .end = 12h}));
+	attend(f.r, amy, saturday, 10h, 11h + 20min);
+	attend(f.r, bo, saturday, 10h, 11h + 20min);
+	REQUIRE(f.schedules.assign(id, {amy}, 2026y / November / 1) == 1);
+	// Bo's from date is after the window's: it earns him nothing.
+	REQUIRE(f.schedules.assign(id, {bo}, 2026y / November / 22) == 1);
+	const auto s = *f.schedules.find(id);
+
+	SECTION("the at-risk rows")
+	{
+		const auto rows = attendance::risk_rows_for(f.schedules, f.r.store, f.r.fixture.users, s, f.r.now, chicago());
+		REQUIRE(rows.size() == 2);
+		for(const auto& row: rows)
+		{
+			INFO(row.name);
+			if(row.user_id == amy)
+			{
+				CHECK(row.f.extra_credited == 80min);
+				CHECK(row.f.credited == 80min);
+				CHECK(row.f.scheduled_so_far == 6h);
+			}
+			else
+			{
+				CHECK(row.user_id == bo);
+				CHECK(row.f.extra_credited == 0s);
+			}
+		}
+	}
+
+	SECTION("the cards")
+	{
+		const auto amy_cards =
+		  attendance::cards_for(f.schedules, f.r.store, amy, attendance::card_viewer::coach, f.r.now, chicago(), {});
+		REQUIRE(amy_cards.size() == 1);
+		CHECK(attendance::figures_of(amy_cards.front().results, amy_cards.front().extras).extra_credited == 80min);
+		const auto bo_cards =
+		  attendance::cards_for(f.schedules, f.r.store, bo, attendance::card_viewer::coach, f.r.now, chicago(), {});
+		REQUIRE(bo_cards.size() == 1);
+		CHECK(attendance::figures_of(bo_cards.front().results, bo_cards.front().extras).extra_credited == 0s);
+	}
+}
+
+TEST_CASE("extra credit before a schedule's first meeting reaches the figures", "[schedules_view][extra]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	const auto                 amy = student(f.r, "amy", "Amy");
+	const auto                 id  = *f.schedules.create("Build season", "80");
+	REQUIRE(
+	  f.schedules.add_meeting(id, attendance::meeting{.day = 2026y / November / 20, .start = 15h, .end = 18h}));
+	const auto early = 2026y / November / 14;
+	REQUIRE(f.schedules.add_extra_credit(id, attendance::extra_credit{.day = early, .start = 10h, .end = 12h}));
+	attend(f.r, amy, early, 10h, 11h + 20min);
+	REQUIRE(f.schedules.assign(id, {amy}, 2026y / November / 1) == 1);
+	const auto rows = attendance::risk_rows_for(f.schedules, f.r.store, f.r.fixture.users, *f.schedules.find(id),
+	                                            f.r.now, chicago());
+	REQUIRE(rows.size() == 1);
+	CHECK(rows.front().f.extra_credited == 80min);
+	const auto cards =
+	  attendance::cards_for(f.schedules, f.r.store, amy, attendance::card_viewer::coach, f.r.now, chicago(), {});
+	REQUIRE(cards.size() == 1);
+	CHECK(attendance::figures_of(cards.front().results, cards.front().extras).extra_credited == 80min);
+}
+
+TEST_CASE("a schedule of extra credit alone stays No meetings", "[schedules_view][extra]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	const auto                 amy   = student(f.r, "amy", "Amy");
+	const auto                 id    = *f.schedules.create("Camp", "80");
+	const auto                 early = 2026y / November / 14;
+	REQUIRE(f.schedules.add_extra_credit(id, attendance::extra_credit{.day = early, .start = 10h, .end = 12h}));
+	attend(f.r, amy, early, 10h, 11h + 20min);
+	REQUIRE(f.schedules.assign(id, {amy}, 2026y / November / 1) == 1);
+	const auto rows = attendance::risk_rows_for(f.schedules, f.r.store, f.r.fixture.users, *f.schedules.find(id),
+	                                            f.r.now, chicago());
+	REQUIRE(rows.size() == 1);
+	CHECK(rows.front().f.extra_credited == 80min);
+	CHECK(rows.front().s == attendance::standing::no_meetings);
 }
 
 TEST_CASE("with nobody assigned, the at-risk table says so", "[schedules_view]")
@@ -2095,4 +2193,348 @@ TEST_CASE("At risk closed by the person stays closed through a redraw", "[schedu
 	page.fold_toggled_for_test("attendance-at-risk-fold", 1);
 	page.reload();
 	CHECK(drawn_open(render(*widget), "attendance-at-risk-fold"));
+}
+
+// ---- Extra credit on the Dates tab (spec 2026-12-18-extra-credit-design.md) ----
+
+namespace
+{
+	// The cells of the <tr> whose id is `row_id`, as rendered.
+	std::vector<std::string> cells_of_row(const std::string& html, const std::string& row_id)
+	{
+		const auto at = html.find(R"(<tr id=")" + row_id + '"');
+		REQUIRE(at != std::string::npos);
+		return cells_of(html.substr(at, html.find("</tr>", at) - at));
+	}
+} // namespace
+
+TEST_CASE("a window is a row in its month, tagged, and counted in the summary and facts",
+          "[schedules_view][extra]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	f.r.now       = local(2027y / January / 1, 12h);
+	const auto id = *f.schedules.create("Build season", "80");
+	REQUIRE(f.schedules.add_meeting(id, attendance::meeting{.day = 2027y / January / 4, .start = 15h, .end = 18h}));
+	const auto w = *f.schedules.add_extra_credit(
+	  id, attendance::extra_credit{.day = 2027y / February / 3, .start = 15h, .end = 16h + 20min});
+	const auto row_id = "attendance-extra-" + std::to_string(w);
+	{
+		auto       widget = f.open(attendance::schedule_dates_path(id));
+		const auto html   = render(*widget);
+		// A month of the window alone is drawn, and counts it alone.
+		CHECK(details_of(html, "attendance-meetings-2027-02-fold").find(" (1 extra credit)") != std::string::npos);
+		CHECK(details_of(html, "attendance-meetings-2027-01-fold").find(" (1 meeting)") != std::string::npos);
+		const auto cells = cells_of_row(html, row_id);
+		REQUIRE(cells.size() == 3);
+		CHECK(cells[0].find("Wed, Feb 3 · 3:00 pm – 4:20 pm") == 0);
+		CHECK(cells[0].find("Extra credit") != std::string::npos);
+		CHECK(cells[0].find("Inside a meeting") == std::string::npos);
+		CHECK(cells[1] == "1 h 20 min");
+		CHECK(html.find(R"(id=")" + row_id + R"(-edit")") != std::string::npos);
+		CHECK(html.find(R"(id=")" + row_id + R"(-remove")") != std::string::npos);
+		// The window moves neither end of the span.
+		CHECK(text_of(*widget, "attendance-schedule-facts") ==
+		      "Needs 80% of scheduled time · Jan 4, 2027 · 1 meeting, 1 extra-credit window");
+		// "Add extra credit…" follows "Add one meeting…".
+		const auto add = html.find(R"(id="attendance-extra-new-open")");
+		REQUIRE(add != std::string::npos);
+		CHECK(html.find(R"(id="attendance-meeting-new-open")") < add);
+	}
+	const auto morning =
+	  *f.schedules.add_meeting(id, attendance::meeting{.day = 2027y / February / 3, .start = 9h, .end = 10h});
+	REQUIRE(f.schedules.add_extra_credit(
+	  id, attendance::extra_credit{.day = 2027y / February / 10, .start = 15h, .end = 16h}));
+	auto       widget = f.open(attendance::schedule_dates_path(id));
+	const auto html   = render(*widget);
+	CHECK(details_of(html, "attendance-meetings-2027-02-fold").find(" (1 meeting, 2 extra credits)") !=
+	      std::string::npos);
+	// Among the meetings, by day and time.
+	CHECK(html.find(R"(<tr id="attendance-meeting-)" + std::to_string(morning) + '"') <
+	      html.find(R"(<tr id=")" + row_id + '"'));
+	CHECK(text_of(*widget, "attendance-schedule-facts") ==
+	      "Needs 80% of scheduled time · Jan 4, 2027 to Feb 3, 2027 · 2 meetings, 2 extra-credit windows");
+}
+
+TEST_CASE("a window a later meeting covers says it adds nothing", "[schedules_view][extra]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	f.r.now       = local(2027y / January / 1, 12h);
+	const auto id = *f.schedules.create("Build season", "80");
+	const auto w  = *f.schedules.add_extra_credit(
+    id, attendance::extra_credit{.day = 2027y / January / 4, .start = 16h, .end = 17h});
+	REQUIRE(f.schedules.add_meeting(id, attendance::meeting{.day = 2027y / January / 4, .start = 15h, .end = 18h}));
+	auto       widget = f.open(attendance::schedule_dates_path(id));
+	const auto cells  = cells_of_row(render(*widget), "attendance-extra-" + std::to_string(w));
+	REQUIRE(cells.size() == 3);
+	CHECK(cells[0].find("Inside a meeting: adds nothing") != std::string::npos);
+}
+
+TEST_CASE("add, edit and remove a window in the popup", "[schedules_view][extra]")
+{
+	Wt::Test::WTestEnvironment  environment;
+	Wt::WApplication            app{environment};
+	test_support::toast_capture toasts;
+	schedules_fixture           f;
+	f.r.now       = local(2027y / January / 1, 12h);
+	const auto id = *f.schedules.create("Build season", "80");
+	REQUIRE(f.schedules.add_meeting(id, attendance::meeting{.day = 2027y / January / 4, .start = 15h, .end = 18h}));
+	auto widget = f.open(attendance::schedule_dates_path(id));
+	REQUIRE(widget != nullptr);
+	auto& page   = page_of(*widget);
+	auto* dialog = find_by_id<ui::modal_dialog>(*widget, "attendance-schedule-dialog");
+	REQUIRE(dialog != nullptr);
+
+	page.open_extra_new_for_test();
+	CHECK(dialog->is_open());
+	CHECK(render(*dialog).find("Add extra credit") != std::string::npos);
+	// Ends before it starts: on the Ends field.
+	page.fill_extra_for_test("2027-01-04", "19:00", "18:30");
+	page.save_extra_for_test();
+	CHECK(text_of(*widget, "attendance-extra-end-error") ==
+	      "An extra-credit window must end after it starts, on the same day.");
+	// Wholly inside the meeting: refused.
+	page.fill_extra_for_test("2027-01-04", "15:30", "17:00");
+	page.save_extra_for_test();
+	CHECK(text_of(*widget, "attendance-schedule-dialog-summary") ==
+	      "This time is all inside meetings, so it adds no extra credit.");
+	CHECK(f.schedules.extra_credit_of(id).empty());
+	// Partly inside: accepted.
+	page.fill_extra_for_test("2027-01-04", "17:00", "19:00");
+	page.save_extra_for_test();
+	CHECK(toasts.said() == "Added the extra-credit window.");
+	CHECK_FALSE(dialog->is_open());
+	check_still_on(*widget, f.navigated, true);
+	auto windows = f.schedules.extra_credit_of(id);
+	REQUIRE(windows.size() == 1);
+	const auto w = windows.front().id;
+	CHECK(windows.front().start == 17h);
+	CHECK(windows.front().end == 19h);
+
+	page.open_extra_edit_for_test(w);
+	CHECK(render(*dialog).find("Edit extra credit") != std::string::npos);
+	CHECK(f.value_of(*widget, "attendance-extra-date") == "2027-01-04");
+	CHECK(f.value_of(*widget, "attendance-extra-start") == "17:00");
+	CHECK(f.value_of(*widget, "attendance-extra-end") == "19:00");
+	page.fill_extra_for_test("2027-01-05", "10:00", "11:00");
+	page.save_extra_for_test();
+	CHECK(toasts.said() == "Saved.");
+	windows = f.schedules.extra_credit_of(id);
+	REQUIRE(windows.size() == 1);
+	CHECK(windows.front().day == 2027y / January / 5);
+	CHECK(windows.front().start == 10h);
+
+	auto* const confirm = find_of_type<ui::confirm_popup>(*widget);
+	REQUIRE(confirm != nullptr);
+	page.remove_extra_for_test(w);
+	CHECK(confirm->is_asking("attendance-extra-remove"));
+	CHECK(render(*confirm).find("Remove this extra-credit window?") != std::string::npos);
+	CHECK(text_of(*widget, "attendance-extra-remove-explanation") == "Students lose the credit it gave them.");
+	CHECK(render(*confirm).find("Keep it") != std::string::npos);
+	click(*widget, "attendance-extra-remove-action");
+	CHECK(f.schedules.extra_credit_of(id).empty());
+	CHECK(toasts.said() == "Removed the extra-credit window.");
+	check_still_on(*widget, f.navigated, true);
+}
+
+TEST_CASE("two windows on one day are named by their times", "[schedules_view][extra]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	f.r.now       = local(2027y / January / 1, 12h);
+	const auto id = *f.schedules.create("Build season", "80");
+	REQUIRE(f.schedules.add_extra_credit(
+	  id, attendance::extra_credit{.day = 2027y / January / 4, .start = 9h, .end = 10h}));
+	REQUIRE(f.schedules.add_extra_credit(
+	  id, attendance::extra_credit{.day = 2027y / January / 4, .start = 16h, .end = 18h}));
+	auto       widget = f.open(attendance::schedule_dates_path(id));
+	const auto html   = render(*widget);
+	for(const std::string when: {"Mon, Jan 4 · 9:00 am – 10:00 am", "Mon, Jan 4 · 4:00 pm – 6:00 pm"})
+	{
+		INFO(when);
+		const auto hidden = R"(<span class="visually-hidden"> the extra credit on )" + when + "</span>";
+		// Edit and Remove each.
+		const auto first = html.find(hidden);
+		REQUIRE(first != std::string::npos);
+		CHECK(html.find(hidden, first + 1) != std::string::npos);
+	}
+	CHECK(html.find("the extra credit on Jan 4, 2027") == std::string::npos);
+}
+
+TEST_CASE("removing a row sends the focus to the month's next row of either kind, else the one before",
+          "[schedules_view][extra]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	f.r.now       = local(2027y / January / 1, 12h);
+	const auto id = *f.schedules.create("Build season", "80");
+	const auto w1 = *f.schedules.add_extra_credit(
+	  id, attendance::extra_credit{.day = 2027y / January / 4, .start = 9h, .end = 10h});
+	const auto m1 =
+	  *f.schedules.add_meeting(id, attendance::meeting{.day = 2027y / January / 4, .start = 15h, .end = 18h});
+	const auto w2 = *f.schedules.add_extra_credit(
+	  id, attendance::extra_credit{.day = 2027y / January / 20, .start = 9h, .end = 10h});
+	const auto m2 =
+	  *f.schedules.add_meeting(id, attendance::meeting{.day = 2027y / January / 25, .start = 15h, .end = 18h});
+	// Another month's row is never the one focused.
+	REQUIRE(f.schedules.add_meeting(id, attendance::meeting{.day = 2027y / February / 1, .start = 15h, .end = 18h}));
+	auto widget = f.open(attendance::schedule_dates_path(id));
+	REQUIRE(widget != nullptr);
+	auto&       page  = page_of(*widget);
+	auto* const asked = find_by_id<ui::modal_dialog>(*widget, "attendance-schedule-confirm");
+	REQUIRE(asked != nullptr);
+	std::string focus;
+	asked->closed().connect([&focus, asked] { focus = asked->focus_after_for_test(); });
+	const auto edit_of = [](std::string_view kind, long long row) {
+		return "attendance-" + std::string{kind} + "-" + std::to_string(row) + "-edit";
+	};
+
+	// A window followed by a meeting: the meeting.
+	page.remove_extra_for_test(w1);
+	click(*widget, "attendance-extra-remove-action");
+	CHECK(focus == edit_of("meeting", m1));
+	// A meeting followed by a window: the window.
+	page.remove_meeting_for_test(m1);
+	click(*widget, "attendance-meeting-remove-action");
+	CHECK(focus == edit_of("extra", w2));
+	// The month's last row: the one before it.
+	page.remove_meeting_for_test(m2);
+	click(*widget, "attendance-meeting-remove-action");
+	CHECK(focus == edit_of("extra", w2));
+	// Nothing left in the month: the heading.
+	page.remove_extra_for_test(w2);
+	click(*widget, "attendance-extra-remove-action");
+	CHECK(focus == "attendance-meetings-heading");
+}
+
+TEST_CASE("a window removed in another tab answers its Edit and Remove", "[schedules_view][extra]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	f.r.now       = local(2027y / January / 1, 12h);
+	const auto id = *f.schedules.create("Build season", "80");
+	const auto w  = *f.schedules.add_extra_credit(
+    id, attendance::extra_credit{.day = 2027y / January / 4, .start = 16h, .end = 17h});
+	auto widget = f.open(attendance::schedule_dates_path(id));
+	REQUIRE(widget != nullptr);
+	auto& page = page_of(*widget);
+	page.open_extra_edit_for_test(w);
+	REQUIRE(f.schedules.remove_extra_credit(id, w));
+	page.fill_extra_for_test("2027-01-05", "16:00", "18:00");
+	page.save_extra_for_test();
+	CHECK(page.summary_text() == "That extra-credit window no longer exists.");
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*widget, "attendance-schedule-dialog")->is_open());
+	CHECK(f.schedules.extra_credit_of(id).empty());
+	// Redrawn without the row.
+	CHECK(render(*widget).find(R"(id="attendance-extra-)" + std::to_string(w) + '"') == std::string::npos);
+
+	const auto v = *f.schedules.add_extra_credit(
+	  id, attendance::extra_credit{.day = 2027y / January / 6, .start = 16h, .end = 17h});
+	page.reload();
+	REQUIRE(f.schedules.remove_extra_credit(id, v));
+	page.open_extra_edit_for_test(v);
+	CHECK(page.summary_text() == "That extra-credit window no longer exists.");
+	page.remove_extra_for_test(v);
+	CHECK(page.summary_text() == "That extra-credit window no longer exists.");
+}
+
+TEST_CASE("without scripts a window's add and edit are pages, and Remove asks in place", "[schedules_view][extra]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication  app{environment};
+	schedules_fixture f;
+	f.r.now       = local(2027y / January / 1, 12h);
+	const auto id = *f.schedules.create("Build season", "80");
+	{
+		auto       widget = f.open(attendance::schedule_dates_path(id));
+		const auto html   = render(*widget);
+		const auto at     = html.find(R"(id="attendance-extra-new-open")");
+		REQUIRE(at != std::string::npos);
+		CHECK(html.substr(html.rfind('<', at), 2) == "<a");
+		CHECK(html.find(attendance::extra_new_path(id).substr(1) + '"') != std::string::npos);
+	}
+	{
+		auto widget = f.open(attendance::extra_new_path(id));
+		REQUIRE(widget != nullptr);
+		CHECK(text_of(*widget, "attendance-extra-form-heading") == "Add extra credit");
+		auto& page = page_of(*widget);
+		page.fill_extra_for_test("2027-01-04", "15:00", "17:00");
+		page.save_extra_for_test();
+		REQUIRE(f.schedules.extra_credit_of(id).size() == 1);
+		CHECK(app.internalPath() == attendance::schedule_dates_path(id));
+		REQUIRE(f.carried.has_value());
+		CHECK(f.carried->text == "Added the extra-credit window.");
+	}
+	const auto w = f.schedules.extra_credit_of(id).front().id;
+	CHECK(f.open(attendance::extra_path(id, w + 1)) == nullptr);
+	{
+		auto widget = f.open(attendance::extra_path(id, w));
+		REQUIRE(widget != nullptr);
+		CHECK(text_of(*widget, "attendance-extra-form-heading") == "Edit extra credit");
+		auto& page = page_of(*widget);
+		CHECK(f.value_of(*widget, "attendance-extra-start") == "15:00");
+		page.fill_extra_for_test("2027-01-04", "16:00", "17:00");
+		page.save_extra_for_test();
+		CHECK(f.schedules.extra_credit_of(id).front().start == 16h);
+		CHECK(f.carried->text == "Saved.");
+		CHECK(f.carried->focus_id == "attendance-extra-" + std::to_string(w) + "-edit");
+		CHECK(app.internalPath() == attendance::schedule_dates_path(id));
+	}
+	{
+		auto widget = f.open(attendance::extra_path(id, w));
+		REQUIRE(widget != nullptr);
+		REQUIRE(f.schedules.remove_extra_credit(id, w));
+		auto& page = page_of(*widget);
+		page.fill_extra_for_test("2027-01-04", "16:00", "18:00");
+		page.save_extra_for_test();
+		CHECK(page.summary_text() == "That extra-credit window no longer exists.");
+		CHECK(find_by_id<Wt::WWidget>(*widget, "attendance-extra-date") == nullptr);
+	}
+	const auto v = *f.schedules.add_extra_credit(
+	  id, attendance::extra_credit{.day = 2027y / January / 4, .start = 16h, .end = 17h});
+	{
+		auto  widget = f.open(attendance::schedule_dates_path(id));
+		auto& page   = page_of(*widget);
+		app.setInternalPath(attendance::schedule_dates_path(id), false);
+		f.navigated.reset();
+		page.remove_extra_for_test(v);
+		const auto html   = render(*widget);
+		const auto safe   = html.find(R"(id="attendance-extra-remove-safe")");
+		const auto action = html.find(R"(id="attendance-extra-remove-action")");
+		REQUIRE(safe != std::string::npos);
+		REQUIRE(action != std::string::npos);
+		CHECK(safe < action);
+		click(*widget, "attendance-extra-remove-action");
+		CHECK(f.schedules.extra_credit_of(id).empty());
+		CHECK_FALSE(f.navigated.has_value());
+		CHECK(app.internalPath() == attendance::schedule_dates_path(id));
+	}
+}
+
+TEST_CASE("the no-zone screen answers the extra-credit pages too", "[schedules_view][extra]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	const auto                 id = *f.schedules.create("Build season", "80");
+	const auto                 w  = *f.schedules.add_extra_credit(
+    id, attendance::extra_credit{.day = 2027y / January / 4, .start = 16h, .end = 17h});
+	zone_unset_in_scope unset;
+	for(const auto& path: {attendance::extra_new_path(id), attendance::extra_path(id, w)})
+	{
+		INFO(path);
+		auto widget = f.open(path);
+		REQUIRE(widget != nullptr);
+		const auto html = render(*widget);
+		CHECK(html.find(R"(id="attendance-no-zone")") != std::string::npos);
+		CHECK(html.find("attendance-extra-date") == std::string::npos);
+	}
+	CHECK(f.open(attendance::extra_path(id, w + 1)) == nullptr);
 }
