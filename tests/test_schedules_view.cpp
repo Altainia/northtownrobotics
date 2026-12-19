@@ -2493,6 +2493,43 @@ TEST_CASE("removing a row sends the focus to the month's next row of either kind
 	CHECK(focus == "attendance-meetings-heading");
 }
 
+TEST_CASE("rows starting at one minute: the focus after a remove follows the drawn order",
+          "[schedules_view][extra]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	f.r.now       = local(2027y / January / 1, 12h);
+	const auto id = *f.schedules.create("Build season", "80");
+	// Two windows added before the meeting, all three starting at 15:00.
+	const auto w1 = *f.schedules.add_extra_credit(
+	  id, attendance::extra_credit{.day = 2027y / January / 4, .start = 15h, .end = 20h});
+	const auto w2 = *f.schedules.add_extra_credit(
+	  id, attendance::extra_credit{.day = 2027y / January / 4, .start = 15h, .end = 19h});
+	const auto m =
+	  *f.schedules.add_meeting(id, attendance::meeting{.day = 2027y / January / 4, .start = 15h, .end = 18h});
+	auto widget = f.open(attendance::schedule_dates_path(id));
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	const auto row  = [&html](std::string_view kind, long long rid) {
+    return html.find(R"(<tr id="attendance-)" + std::string{kind} + "-" + std::to_string(rid) + '"');
+	};
+	// Drawn: the meeting, then the windows by id.
+	REQUIRE(row("meeting", m) != std::string::npos);
+	CHECK(row("meeting", m) < row("extra", w1));
+	CHECK(row("extra", w1) < row("extra", w2));
+
+	auto&       page  = page_of(*widget);
+	auto* const asked = find_by_id<ui::modal_dialog>(*widget, "attendance-schedule-confirm");
+	REQUIRE(asked != nullptr);
+	std::string focus;
+	asked->closed().connect([&focus, asked] { focus = asked->focus_after_for_test(); });
+	// The meeting goes: the next drawn row, the first window.
+	page.remove_meeting_for_test(m);
+	click(*widget, "attendance-meeting-remove-action");
+	CHECK(focus == "attendance-extra-" + std::to_string(w1) + "-edit");
+}
+
 TEST_CASE("a window removed in another tab answers its Edit and Remove", "[schedules_view][extra]")
 {
 	Wt::Test::WTestEnvironment environment;

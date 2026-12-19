@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <tuple>
 
 #include "auth/display_name_rules.hpp"
 #include "text.hpp"
@@ -210,6 +211,33 @@ namespace attendance
 			}
 		}
 		return covered_to >= w.end;
+	}
+
+	std::vector<dates_row> dates_order(const std::vector<meeting>&      meetings,
+	                                   const std::vector<extra_credit>& windows)
+	{
+		struct keyed
+		{
+			std::tuple<std::chrono::sys_days, std::chrono::minutes, bool, long long> key;
+			dates_row                                                                row;
+		};
+		std::vector<keyed> rows;
+		rows.reserve(meetings.size() + windows.size());
+		for(std::size_t i = 0; i < meetings.size(); ++i)
+		{
+			const auto& m = meetings[i];
+			rows.push_back({{std::chrono::sys_days{m.day}, m.start, false, m.id}, {.window = false, .index = i}});
+		}
+		for(std::size_t i = 0; i < windows.size(); ++i)
+		{
+			const auto& w = windows[i];
+			rows.push_back({{std::chrono::sys_days{w.day}, w.start, true, w.id}, {.window = true, .index = i}});
+		}
+		std::ranges::stable_sort(rows, {}, &keyed::key);
+		std::vector<dates_row> out;
+		out.reserve(rows.size());
+		std::ranges::transform(rows, std::back_inserter(out), &keyed::row);
+		return out;
 	}
 
 	std::optional<schedule_error> meeting_refusal(const meeting& m)

@@ -118,29 +118,23 @@ namespace attendance
 
 		// The Edit to focus once the row (`kind`, `id`) is removed from the
 		// Dates tab: the next row of its month in the order the month draws
-		// them (by day, then start, a meeting before a window starting with
-		// it), of either kind; else the row before it; empty when it was the
-		// month's only row, or is not listed.
+		// them (dates_order), of either kind; else the row before it; empty
+		// when it was the month's only row, or is not listed.
 		std::string edit_after_removal(const std::vector<meeting>& meetings, const std::vector<extra_credit>& windows,
 		                               row_kind kind, long long id)
 		{
 			struct row
 			{
-				year_month_day       day;
-				std::chrono::minutes start;
-				row_kind             kind;
-				long long            id;
+				year_month_day day;
+				row_kind       kind;
+				long long      id;
 			};
 			std::vector<row> rows;
-			for(const auto& m: meetings)
+			for(const auto& r: dates_order(meetings, windows))
 			{
-				rows.push_back(row{.day = m.day, .start = m.start, .kind = row_kind::meeting, .id = m.id});
+				rows.push_back(r.window ? row{windows[r.index].day, row_kind::window, windows[r.index].id}
+				                        : row{meetings[r.index].day, row_kind::meeting, meetings[r.index].id});
 			}
-			for(const auto& w: windows)
-			{
-				rows.push_back(row{.day = w.day, .start = w.start, .kind = row_kind::window, .id = w.id});
-			}
-			std::ranges::stable_sort(rows, {}, [](const row& r) { return std::tuple{r.day, r.start, r.kind}; });
 			const auto at = std::ranges::find_if(rows, [&](const row& r) { return r.kind == kind && r.id == id; });
 			if(at == rows.end())
 			{
@@ -1061,26 +1055,22 @@ namespace attendance
 				asking = &m;
 			}
 		};
-		// By day, then start; a meeting before a window starting with it.
-		auto next_meeting = month.begin();
-		auto next_window  = windows.begin();
-		while(next_meeting != month.end() || next_window != windows.end())
+		// The tab's one order (dates_order), which the focus after a remove
+		// follows too.
+		for(const auto& r: dates_order(month, windows))
 		{
-			const bool meeting_next = next_window == windows.end() ||
-			                          (next_meeting != month.end() && std::tie(next_meeting->day, next_meeting->start) <=
-			                                                            std::tie(next_window->day, next_window->start));
-			const auto day = meeting_next ? next_meeting->day : next_window->day;
+			const auto day = r.window ? windows[r.index].day : month[r.index].day;
 			if(!today_said && day > today)
 			{
 				say_today();
 			}
-			if(meeting_next)
+			if(r.window)
 			{
-				draw_meeting_row(*next_meeting++);
+				draw_extra_row(rows, windows[r.index], month, zone, today);
 			}
 			else
 			{
-				draw_extra_row(rows, *next_window++, month, zone, today);
+				draw_meeting_row(month[r.index]);
 			}
 		}
 		if(!today_said)
