@@ -17,6 +17,7 @@
 #include "media/unlisted_resource.hpp"
 #include "paths.hpp"
 #include "webp_fixtures.hpp"
+#include "temp_path.hpp"
 
 // /unlisted/: the admin-only preview of files no image-list entry names.
 // handleRequest itself cannot be driven here (Wt::Http::Response has no public
@@ -37,9 +38,7 @@ namespace
 		std::filesystem::path root;
 
 		explicit sandbox(const std::string& name):
-		  base{std::filesystem::temp_directory_path() /
-		       ("ntr-unlisted-resource-" + std::to_string(::getpid()) + "-" + name)},
-		  root{base / "media"}
+		  base{test_support::unique_temp_path("ntr-unlisted-resource-" + name)}, root{base / "media"}
 		{
 			std::filesystem::remove_all(base);
 			std::filesystem::create_directories(root / "img");

@@ -8,7 +8,6 @@
 #include <filesystem>
 #include <memory>
 #include <string>
-#include <unistd.h>
 #include <vector>
 
 #include "db/migrator.hpp"
@@ -255,8 +254,7 @@ namespace
 	class temp_db
 	{
 	public:
-		explicit temp_db(const std::string& stem):
-		  m_path{std::filesystem::temp_directory_path() / (stem + "-" + std::to_string(::getpid()) + ".sqlite3")}
+		explicit temp_db(const std::string& stem): m_path{test_support::unique_temp_path(stem).string() + ".sqlite3"}
 		{
 			std::filesystem::remove(m_path);
 		}
@@ -325,9 +323,7 @@ TEST_CASE("a staff photo key is stored and loaded", "[media_db]")
 // (tests/held_write.hpp); they take the lock first.
 TEST_CASE("an upsert and a prune wait for another session's write")
 {
-	const auto path = (std::filesystem::temp_directory_path() /
-	                   ("ntr-test-media-held-write-" + std::to_string(::getpid()) + ".sqlite3"))
-	                    .string();
+	const auto path = test_support::unique_temp_path("ntr-test-media-held-write").string() + ".sqlite3";
 	std::filesystem::remove(path);
 	{
 		media_db seed{path};
@@ -375,9 +371,7 @@ TEST_CASE("every connection waits db::busy_timeout_ms for a lock")
 // transaction undoes what it wrote.
 TEST_CASE("read_then_write opens IMMEDIATE alone and rides a caller's transaction")
 {
-	const auto path = (std::filesystem::temp_directory_path() /
-	                   ("ntr-test-read-then-write-" + std::to_string(::getpid()) + ".sqlite3"))
-	                    .string();
+	const auto path = test_support::unique_temp_path("ntr-test-read-then-write").string() + ".sqlite3";
 	std::filesystem::remove(path);
 
 	auto             conn = std::make_unique<db::immediate_sqlite3>(path);

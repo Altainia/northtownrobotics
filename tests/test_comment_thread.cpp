@@ -1,5 +1,3 @@
-#include <unistd.h>
-
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WApplication.h>
 #include <Wt/WContainerWidget.h>
@@ -32,6 +30,7 @@
 #include "tasks_test_fixture.hpp"
 #include "request_limit_guard.hpp"
 #include "md_toolbar_check.hpp"
+#include "temp_path.hpp"
 
 namespace
 {
@@ -43,8 +42,7 @@ namespace
 	{
 	public:
 		explicit temp_media_dir(const std::string& stem):
-		  m_path{std::filesystem::temp_directory_path() /
-		         ("ntr-comment-thread-" + std::to_string(::getpid()) + "-" + stem)}
+		  m_path{test_support::unique_temp_path("ntr-comment-thread-" + stem)}
 		{
 			std::filesystem::remove_all(m_path);
 		}

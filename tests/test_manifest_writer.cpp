@@ -5,7 +5,6 @@
 #include <sstream>
 #include <string>
 #include <system_error>
-#include <unistd.h>
 
 #include "media/manifest_writer.hpp"
 #include "media/media_db.hpp"
@@ -555,8 +554,7 @@ TEST_CASE("a save reports an incomplete rescan instead of throwing, and does not
 	// manifest, still live on the site (the rescan that would have pruned
 	// them never completed), every backup intact (purge_backups() never
 	// ran), and no message at all.
-	const auto root =
-	  std::filesystem::temp_directory_path() / ("writer-rescan-incomplete-" + std::to_string(::getpid()));
+	const auto      root = test_support::unique_temp_path("writer-rescan-incomplete");
 	std::error_code ec;
 	std::filesystem::remove_all(root, ec);
 	std::filesystem::create_directories(root / "img");

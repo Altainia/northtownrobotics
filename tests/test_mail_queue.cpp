@@ -7,10 +7,10 @@
 #include <filesystem>
 #include <string>
 
-#include <unistd.h>
 
 #include "held_write.hpp"
 #include "mail/mail_queue.hpp"
+#include "temp_path.hpp"
 
 namespace
 {
@@ -132,8 +132,7 @@ TEST_CASE("the outbox's find-then-writes wait for another connection's write")
 	// Each on a database of its own, so one write's failure cannot leave
 	// state behind for the next.
 	const auto fresh = [](const std::string& stem) {
-		const auto path =
-		  (std::filesystem::temp_directory_path() / (stem + "-" + std::to_string(::getpid()) + ".sqlite3")).string();
+		const auto path = test_support::unique_temp_path(stem).string() + ".sqlite3";
 		std::filesystem::remove(path);
 		return path;
 	};
@@ -195,8 +194,7 @@ namespace
 {
 	std::string fresh_db(const std::string& stem)
 	{
-		const auto path =
-		  (std::filesystem::temp_directory_path() / (stem + "-" + std::to_string(::getpid()) + ".sqlite3")).string();
+		const auto path = test_support::unique_temp_path(stem).string() + ".sqlite3";
 		std::filesystem::remove(path);
 		return path;
 	}

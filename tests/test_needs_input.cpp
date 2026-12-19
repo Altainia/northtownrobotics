@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <filesystem>
 #include <string>
-#include <unistd.h>
 
 #include "admin/content_export.hpp"
 #include "admin/draft_db.hpp"
@@ -12,6 +11,7 @@
 #include "admin/needs_input.hpp"
 #include "content/needs_input.hpp"
 #include "content/content_db.hpp"
+#include "temp_path.hpp"
 
 // admin::find_needs_input: where each NEEDS-INPUT marker is, for the
 // overview's Needs input page, counted over exactly the text an export
@@ -20,8 +20,7 @@ namespace
 {
 	struct content_fixture
 	{
-		std::filesystem::path path{std::filesystem::temp_directory_path() /
-		                           ("needs-input-" + std::to_string(::getpid()) + ".sqlite3")};
+		std::filesystem::path path{test_support::unique_temp_path("needs-input").string() + ".sqlite3"};
 		content_db            content{path.string()};
 
 		~content_fixture()

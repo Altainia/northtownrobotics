@@ -8,7 +8,6 @@
 #include <Wt/Json/Parser.h>
 #include <Wt/Json/Value.h>
 
-#include <unistd.h>
 
 #include <chrono>
 #include <filesystem>
@@ -23,6 +22,7 @@
 #include "attendance/terminal_resource.hpp"
 #include "auth/user_db.hpp"
 #include "db/migrator.hpp"
+#include "temp_path.hpp"
 
 // The door terminal's endpoint (attendance spec §4), driven through
 // answer_terminal: everything handleRequest does but copy the request in and
@@ -36,7 +36,7 @@ namespace
 	{
 	public:
 		explicit temp_db_file(const std::string& stem):
-		  m_path{std::filesystem::temp_directory_path() / (stem + "-" + std::to_string(::getpid()) + ".sqlite3")}
+		  m_path{test_support::unique_temp_path(stem).string() + ".sqlite3"}
 		{
 			std::filesystem::remove(m_path);
 		}

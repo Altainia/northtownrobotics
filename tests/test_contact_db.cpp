@@ -5,7 +5,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <unistd.h>
 
 #include <filesystem>
 #include <memory>
@@ -14,6 +13,7 @@
 #include "contact/contact_db.hpp"
 #include "held_write.hpp"
 #include "db/migrator.hpp"
+#include "temp_path.hpp"
 
 namespace
 {
@@ -23,8 +23,7 @@ namespace
 	class temp_db
 	{
 	public:
-		explicit temp_db(const std::string& stem):
-		  m_path{std::filesystem::temp_directory_path() / (stem + "-" + std::to_string(::getpid()) + ".sqlite3")}
+		explicit temp_db(const std::string& stem): m_path{test_support::unique_temp_path(stem).string() + ".sqlite3"}
 		{
 			std::filesystem::remove(m_path);
 		}

@@ -5,7 +5,6 @@
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
-#include <unistd.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -24,6 +23,7 @@
 #include "sign_in_fixture.hpp"
 #include "widgets/change_password_form.hpp"
 #include "toast_capture.hpp"
+#include "temp_path.hpp"
 
 namespace
 {
@@ -42,9 +42,7 @@ namespace
 	// notice can be seen without a transport.
 	std::filesystem::path unique_mail_db()
 	{
-		static int counter = 0;
-		return std::filesystem::temp_directory_path() /
-		       ("change-password-form-" + std::to_string(::getpid()) + "-" + std::to_string(++counter) + ".sqlite3");
+		return std::filesystem::path{test_support::unique_temp_path("change-password-form").string() + ".sqlite3"};
 	}
 
 	mail::config mail_cfg_for(mail_state state)
