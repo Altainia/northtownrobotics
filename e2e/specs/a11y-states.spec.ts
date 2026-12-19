@@ -4285,6 +4285,26 @@ const states: PageState[] = [
     present: ['#board-dialog #task-checklists', '#board-dialog [id$="-box"]'],
   },
   {
+    // The quick look's grips (checklist polish, decision 2): drawn there as on
+    // the task page, each named by the grip help inside the popup, and each
+    // item's Move up over Move down as one stack.
+    name: 'the quick look with a checklist grip',
+    session: 'coach',
+    lane: 'tasks',
+    reach: async (page, scheme) => {
+      await checklistTaskPath(page, scheme);
+      await clickSettled(page, checklistTaskCard(page, scheme));
+      await expect(page.locator('#board-dialog .task-editor')).toBeVisible();
+      await waitForDomQuiet(page);
+      // The grips' words, visually hidden (so not in present[]).
+      await expect(page.locator('#board-dialog #checklist-grip-help')).toHaveCount(1);
+    },
+    present: [
+      '#board-dialog [id$="-grip"][data-checklist-grip][aria-describedby="checklist-grip-help"]',
+      '#board-dialog .checklist-move-stack > [id$="-down"]',
+    ],
+  },
+  {
     // Without scripts: a Save ticks per checklist and the header's actions as
     // plain buttons, the "+ Add checklist" form drawn open.
     name: 'checklists without scripts',

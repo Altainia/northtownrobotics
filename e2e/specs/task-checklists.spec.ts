@@ -456,6 +456,149 @@ test.describe('checklists', () => {
     await expect.poll(order).toEqual(['Beta', 'Gamma', 'Alpha']);
   });
 
+  test('in the quick look an item is dragged by its grip, the popup staying open', async ({ page }) => {
+    const title = uniqueTitle('quick drag');
+    const path = await checklistTask(page, title);
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Bench');
+    await addItems(page, cid, ['Alpha', 'Beta', 'Gamma']);
+    const idOf = async (text: string) =>
+      (await itemRow(page, cid, text).getAttribute('id'))!.replace('checklist-item-', '');
+    const alpha = await idOf('Alpha');
+
+    await gotoSettled(page, '/tasks');
+    // The board must never lift the card under the popup: any lift sets
+    // html.board-drag-active, which this records.
+    await page.evaluate(() => {
+      const w = window as unknown as { boardLifted: boolean };
+      w.boardLifted = false;
+      new MutationObserver(() => {
+        if (document.documentElement.classList.contains('board-drag-active')) w.boardLifted = true;
+      }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    });
+    await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('a.card-title'));
+    const dialog = page.locator('#board-dialog');
+    await expect(dialog.locator('.task-editor')).toBeVisible();
+    await waitForDomQuiet(page);
+    const order = () =>
+      dialog
+        .locator(`#checklist-${cid}-items > li .checklist-item-text`)
+        .evaluateAll((els) => els.map((e) => e.textContent ?? ''));
+    const grip = dialog.locator(`#checklist-item-${alpha}-grip`);
+    await expect(grip).toBeVisible();
+    await expect(grip).toHaveAttribute('aria-describedby', 'checklist-grip-help');
+    await expect(dialog.locator('#checklist-grip-help')).toHaveCount(1);
+
+    // Lifted, then Escape: the drag is put back and the popup stays open.
+    // The list in the middle of the popup, clear of its sticky save bar.
+    await dialog.locator(`#checklist-${cid}-items`).evaluate((list) => list.scrollIntoView({ block: 'center' }));
+    let from = (await grip.boundingBox())!;
+    let gamma = (await itemRow(page, cid, 'Gamma').boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2 + 10, { steps: 3 });
+    await page.mouse.move(from.x + from.width / 2, gamma.y + gamma.height * 0.8, { steps: 12 });
+    // Drawn inside the popup (the top layer), never under it in the page.
+    await expect(page.locator('#board-dialog > .checklist-drop-bar')).toBeVisible();
+    await expect(page.locator('#board-dialog > .checklist-drag-copy')).toHaveText('Alpha');
+    await expect(page.locator('body > .checklist-drop-bar')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#board-dialog > .checklist-drop-bar')).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+    await page.mouse.up();
+    await expect(dialog).toBeVisible();
+    expect(await order()).toEqual(['Alpha', 'Beta', 'Gamma']);
+
+    // Lifted again and let go over the lower part of Gamma's row: moved last.
+    await waitForDomQuiet(page);
+    from = (await grip.boundingBox())!;
+    gamma = (await itemRow(page, cid, 'Gamma').boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2 + 10, { steps: 3 });
+    await page.mouse.move(from.x + from.width / 2, gamma.y + gamma.height * 0.8, { steps: 12 });
+    await expect(page.locator('#board-dialog > .checklist-drop-bar')).toBeVisible();
+    await page.mouse.up();
+    await expectToast(page, 'Moved “Alpha” to position 3 of 3.');
+    await expect.poll(order).toEqual(['Beta', 'Gamma', 'Alpha']);
+    await expect(dialog.locator(`#checklist-item-${alpha}-grip`)).toBeFocused();
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('#board-dialog > .checklist-drop-bar')).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { boardLifted: boolean }).boardLifted)).toBe(false);
+
+    // Written: the task page after a reload shows the new order.
+    await gotoSettled(page, path);
+    await expect
+      .poll(() =>
+        page
+          .locator(`#checklist-${cid}-items > li .checklist-item-text`)
+          .evaluateAll((els) => els.map((e) => e.textContent ?? ''))
+      )
+      .toEqual(['Beta', 'Gamma', 'Alpha']);
+  });
+
+  test('an item\'s Move up and Move down are one stack at the right', async ({ page }) => {
+    const path = await checklistTask(page, uniqueTitle('stack'));
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Shelf');
+    await addItems(page, cid, ['One', 'Two', 'Three']);
+    const two = (await itemRow(page, cid, 'Two').getAttribute('id'))!.replace('checklist-item-', '');
+    const one = (await itemRow(page, cid, 'One').getAttribute('id'))!.replace('checklist-item-', '');
+    const up = (await page.locator(`#checklist-item-${two}-up`).boundingBox())!;
+    const down = (await page.locator(`#checklist-item-${two}-down`).boundingBox())!;
+    // Stacked: the same x and width, Move down directly under Move up.
+    expect(Math.abs(up.x - down.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(up.width - down.width)).toBeLessThanOrEqual(1);
+    expect(down.y).toBeGreaterThanOrEqual(up.y + up.height - 1);
+    expect(down.y - (up.y + up.height)).toBeLessThanOrEqual(2);
+    // Every row's stack lines up: the first row's Move down is in the same
+    // column as the middle row's.
+    const firstDown = (await page.locator(`#checklist-item-${one}-down`).boundingBox())!;
+    expect(Math.abs(firstDown.x - down.x)).toBeLessThanOrEqual(1);
+    // At the right of the row: nothing of the row's actions after it.
+    const row = (await itemRow(page, cid, 'Two').boundingBox())!;
+    expect(row.x + row.width - (up.x + up.width)).toBeLessThanOrEqual(2);
+    // And it still moves.
+    await clickSettled(page, `#checklist-item-${two}-up`);
+    await expectToast(page, 'Moved “Two” to position 1 of 3.');
+  });
+
+  test('the save bar\'s status and button sit inside its band, in the popup and on the page', async ({ page }) => {
+    const title = uniqueTitle('save bar');
+    const path = await checklistTask(page, title);
+    const inset = async (scope: string) => {
+      const bar = (await page.locator(`${scope} #task-save-bar`).boundingBox())!;
+      const status = (await page.locator(`${scope} #task-unsaved`).boundingBox())!;
+      const save = (await page.locator(`${scope} #save-task`).boundingBox())!;
+      return { left: status.x - bar.x, right: bar.x + bar.width - (save.x + save.width) };
+    };
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await gotoSettled(page, path);
+      await expect(page.locator('#task-unsaved')).toBeVisible();
+      const onPage = await inset('');
+      expect(onPage.left, `page ${width}: status inset`).toBeGreaterThanOrEqual(8);
+      expect(onPage.right, `page ${width}: Save inset`).toBeGreaterThanOrEqual(8);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)
+      ).toBe(true);
+
+      await gotoSettled(page, '/tasks');
+      await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('a.card-title'));
+      await expect(page.locator('#board-dialog .task-editor')).toBeVisible();
+      await waitForDomQuiet(page);
+      await expect(page.locator('#board-dialog #task-unsaved')).toBeVisible();
+      const inPopup = await inset('#board-dialog');
+      expect(inPopup.left, `popup ${width}: status inset`).toBeGreaterThanOrEqual(8);
+      expect(inPopup.right, `popup ${width}: Save inset`).toBeGreaterThanOrEqual(8);
+      const fits = await page
+        .locator('#board-dialog > .modal-dialog-body')
+        .evaluate((body) => body.scrollWidth <= body.clientWidth);
+      expect(fits).toBe(true);
+    }
+  });
+
   test('two browsers ticking at once each see both ticks', async ({ page, browser }) => {
     test.setTimeout(60_000);
     const path = await checklistTask(page, uniqueTitle('two ticks'));
