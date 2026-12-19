@@ -166,9 +166,10 @@ namespace tasks
 		std::string description_value() const;
 		// Each of these also does what the field's own change does: the save
 		// bar's list of unsaved fields follows.
-		// Typed work no write has covered yet: a changed field, a draft in the
-		// activity feed (comment box, open edit, chosen file), or text typed
-		// into a checklist (checklist_panel::has_draft). A popup hosting
+		// Typed work no write has covered yet: a changed field, a checklist
+		// item added and not yet saved (counted among the fields), a draft in
+		// the activity feed (comment box, open edit, chosen file), or text
+		// typed into a checklist (checklist_panel::has_draft). A popup hosting
 		// this editor asks after each write, via settled(), whether it may mark
 		// itself clean.
 		bool          has_unsaved_work() const;
@@ -447,9 +448,22 @@ namespace tasks
 		// stale refusal's adopt, a blocker), so its item shows at once.
 		void refresh_activity();
 		// The fields update_task would change, in words, in the order the
-		// page shows them; empty when nothing differs from the loaded row.
+		// page shows them, then the checklist items Save would add ("2
+		// checklist items"); empty when nothing differs from the loaded row
+		// and nothing is pending.
 		std::vector<std::string> unsaved_fields() const;
-		void                     refresh_unsaved();
+		// The checklist panel's pending items (0 without a panel).
+		std::size_t pending_items() const;
+		// The panel's pending items changed: the save bar's words follow, and
+		// while any are pending the form (and the quick look's popup) is
+		// marked dirty, since nothing was typed into a field of it.
+		void checklist_pending_changed();
+		// A save's end once the task's fields are written (or, with only
+		// pending items, not touched): the pending items are written, then
+		// the form is cleaned, or kept dirty for any the store refused, whose
+		// sentences go in the summary.
+		void finish_save(bool fields_saved, std::optional<status> moved_to, const std::string& status_note);
+		void refresh_unsaved();
 		// "Revert your changes to <fields>?" in m_confirm; its "Revert
 		// changes" is revert(), which puts back what was last loaded or saved.
 		void ask_revert();

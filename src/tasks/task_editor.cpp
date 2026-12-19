@@ -284,8 +284,10 @@ namespace tasks
 
 		build_description(main, loaded, editable);
 
-		// The checklists, written at once and never part of the task form;
-		// what they may do is decided inside (edit_details, archived, review).
+		// The checklists, written at once and never part of the task form's
+		// fields, but for the items added there, which wait for Save changes
+		// (checklist_pending_changed); what they may do is decided inside
+		// (edit_details, archived, review).
 		const bool in_popup = m_host == editor_host::popup;
 		m_checklists =
 		  main->addNew<checklist_panel>(m_db, m_task_id, m_permissions,
@@ -299,6 +301,7 @@ namespace tasks
 		                                                     .confirm         = m_confirm,
 		                                                     .history_changed = [this] { refresh_activity(); }});
 		m_checklists->settled().connect(this, [this] { m_settled.emit(); });
+		m_checklists->pending_changed().connect(this, &task_editor::checklist_pending_changed);
 
 		// Activity: the task's events in words, its comments and its
 		// attachments in one list, then the comment box.
@@ -485,7 +488,37 @@ namespace tasks
 		{
 			out.emplace_back("Assignees");
 		}
+		if(const auto pending = pending_items(); pending > 0)
+		{
+			out.push_back(pending == 1 ? std::string{"1 checklist item"} : std::to_string(pending) + " checklist items");
+		}
 		return out;
+	}
+
+	std::size_t task_editor::pending_items() const
+	{
+		return m_checklists == nullptr ? 0 : m_checklists->pending_count();
+	}
+
+	void task_editor::checklist_pending_changed()
+	{
+		refresh_unsaved();
+		if(m_save == nullptr || pending_items() == 0)
+		{
+			return;
+		}
+		// Nothing was typed into a field of the form: the server marks it, so
+		// Save is enabled, leaving asks, and the words name the items.
+		ui::mark_changed(std::string{task_form_id});
+		// The quick look's close asks too: an item's Add is a button, which
+		// dialog.js never sees as work (as the assignee picker's chips).
+		if(m_host == editor_host::popup)
+		{
+			if(auto* const app = Wt::WApplication::instance(); app != nullptr)
+			{
+				app->doJavaScript("if(window.ntrDialog){ntrDialog.dirtyFrom('task-checklists');}");
+			}
+		}
 	}
 
 	void task_editor::refresh_unsaved()
@@ -561,6 +594,10 @@ namespace tasks
 
 	void task_editor::revert()
 	{
+		if(m_checklists != nullptr)
+		{
+			m_checklists->discard_pending();
+		}
 		clear_field_error(m_title);
 		clear_field_error(m_start_date);
 		clear_field_error(m_end_date);
@@ -881,6 +918,51 @@ namespace tasks
 		return text.empty() ? Wt::WDate{} : Wt::WDate::fromString(Wt::WString::fromUTF8(text), "yyyy-MM-dd");
 	}
 
+	void task_editor::finish_save(bool fields_saved, std::optional<status> moved_to, const std::string& status_note)
+	{
+		// After the fields: each checklist's pending items in a write of its
+		// own, which never raises the task's version.
+		const auto committed = m_checklists == nullptr ? pending_commit{} : m_checklists->commit_pending();
+		refresh_unsaved();
+		const auto saved = moved_to.has_value() ? "Saved, and moved to " + std::string{status_label(*moved_to)} + "."
+		                                        : std::string{"Saved."};
+		if(committed.refusals.empty())
+		{
+			ui::mark_saved(m_save, std::string{task_form_id});
+			if(status_note.empty())
+			{
+				m_status.announce(saved);
+			}
+			else
+			{
+				// The fields were saved and the status was not: both are
+				// true, so the toast is raised beside the alert rather than
+				// through announce(), whose toast an alert would take down.
+				// The part refused stays in place, where it can be read again.
+				ui::toast(saved);
+				m_status.alert(status_note);
+			}
+			return;
+		}
+		// Items the store refused stay pending, and the form dirty for them
+		// alone: what was written is clean.
+		if(fields_saved)
+		{
+			ui::mark_clean(std::string{task_form_id});
+		}
+		ui::mark_changed(std::string{task_form_id});
+		if(fields_saved || committed.added > 0)
+		{
+			ui::toast(saved);
+		}
+		std::string message = status_note;
+		for(const auto& refusal: committed.refusals)
+		{
+			message += (message.empty() ? "" : " ") + refusal;
+		}
+		m_status.report(message);
+	}
+
 	void task_editor::save()
 	{
 		// The sign-in first (ui::actor_check): signed out, the tab is already
@@ -995,7 +1077,9 @@ namespace tasks
 		                             typed_type != m_loaded_type_id ||
 		                             date_text(typed_start) != date_text(m_loaded_start_date) ||
 		                             date_text(typed_end) != date_text(m_loaded_end_date);
-		if(details_changed && !fresh.edit_details)
+		// A pending checklist item is a change to the task's details too.
+		const auto pending = pending_items();
+		if((details_changed || pending > 0) && !fresh.edit_details)
 		{
 			m_status.report("You are no longer permitted to edit this task's details.");
 			return;
@@ -1025,7 +1109,9 @@ namespace tasks
 		// agree and nothing happens here.
 		std::optional<status> moved_to;
 		std::string           status_note;
-		if(const auto chosen = chosen_status(); chosen.has_value() && *chosen != m_loaded_status)
+		const auto            chosen        = chosen_status();
+		const bool            status_chosen = chosen.has_value() && *chosen != m_loaded_status;
+		if(status_chosen)
 		{
 			if(!fresh.move_cards)
 			{
@@ -1042,6 +1128,17 @@ namespace tasks
 			// A refused move (stale, archived) leaves the version as it was,
 			// so update_task below is refused for the same reason and says
 			// so; the select is put back with the row it adopts.
+		}
+
+		// Only checklist items added: they are written alone, and the task's
+		// row is not touched, so another person's change to it since this
+		// form loaded refuses nothing.
+		auto loaded_assignees = m_loaded_assignee_ids;
+		std::ranges::sort(loaded_assignees);
+		if(pending > 0 && !details_changed && !status_chosen && typed_assignees == loaded_assignees)
+		{
+			finish_save(false, std::nullopt, {});
+			return;
 		}
 
 		const auto result = m_db.update_task(m_task_id, fields, m_loaded_version, m_viewer_id);
@@ -1073,23 +1170,7 @@ namespace tasks
 				}
 			}
 			refresh_meta();
-			refresh_unsaved();
-			ui::mark_saved(m_save, std::string{task_form_id});
-			const auto saved = moved_to.has_value() ? "Saved, and moved to " + std::string{status_label(*moved_to)} + "."
-			                                        : std::string{"Saved."};
-			if(status_note.empty())
-			{
-				m_status.announce(saved);
-			}
-			else
-			{
-				// The fields were saved and the status was not: both are
-				// true, so the toast is raised beside the alert rather than
-				// through announce(), whose toast an alert would take down.
-				// The part refused stays in place, where it can be read again.
-				ui::toast(saved);
-				m_status.alert(status_note);
-			}
+			finish_save(true, moved_to, status_note);
 			return;
 		}
 

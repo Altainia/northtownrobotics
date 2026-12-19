@@ -1,6 +1,8 @@
 // A task's checklists on the task page and in the quick look (spec
 // 2026-12-17-checklists-copy-search-design.md, Part 1): the items, ticked,
-// added, edited, deleted and moved, each written at once.
+// edited, deleted and moved, each written at once, and added as pending items
+// that the task's Save changes writes (2026-12-19-checklist-polish-design.md,
+// decision 1).
 
 #include "checklist_panel.hpp"
 
@@ -174,6 +176,29 @@ namespace tasks
 		{
 			m_inline.reset();
 		}
+		// Pending items go with their checklist (said, as typing is) and with
+		// the panel's editing (read-only now: said by whatever made it so).
+		{
+			bool dropped = false;
+			for(auto it = m_pending.begin(); it != m_pending.end();)
+			{
+				if(m_editable && !gone(it->first))
+				{
+					++it;
+					continue;
+				}
+				if(m_editable)
+				{
+					note_deleted_typing();
+				}
+				it      = m_pending.erase(it);
+				dropped = true;
+			}
+			if(dropped)
+			{
+				m_pending_changed.emit();
+			}
+		}
 		if(m_edit && std::ranges::none_of(checklists, [&](const checklist_entry& c) {
 			   return std::ranges::any_of(c.items, [&](const auto& i) { return i.id == m_edit->item_id; });
 		   }))
@@ -247,6 +272,10 @@ namespace tasks
 		m_list->removeWidget(old);
 		if(!fresh)
 		{
+			if(drop_pending(checklist_id) && m_editable)
+			{
+				note_deleted_typing();
+			}
 			std::erase(m_order, checklist_id);
 			if(m_rename && m_rename->checklist_id == checklist_id)
 			{
@@ -297,6 +326,15 @@ namespace tasks
 		for(std::size_t i = 0; i < c.items.size(); ++i)
 		{
 			draw_row(b, list, c.items[i], i, edit_text);
+		}
+		// The pending items, after the stored ones (a tick redraws only the
+		// stored rows, inserted before these, so they stay last).
+		if(const auto pending = m_pending.find(c.id); m_editable && pending != m_pending.end())
+		{
+			for(const auto& item: pending->second)
+			{
+				list->addWidget(make_pending_row(b, c.id, item));
+			}
 		}
 		if(m_editable && !c.items.empty())
 		{
@@ -761,52 +799,281 @@ namespace tasks
 		{
 			return;
 		}
-		const auto pasted = pasted_lines(typed);
+		// The checklist as stored now: gone, the typing is said not added; its
+		// items, with those already pending, are what the limit counts.
+		std::optional<checklist_entry> stored;
+		for(auto& c: m_db.checklists_for(m_task_id))
+		{
+			if(c.id == checklist_id)
+			{
+				stored = std::move(c);
+				break;
+			}
+		}
+		if(!stored)
+		{
+			refused(checklist_error::stale, checklist_id);
+			return;
+		}
+		const auto               pasted = pasted_lines(typed);
+		std::vector<std::string> clean;
 		if(pasted.size() > 1)
 		{
 			// A paste: the line at fault is named as typed, and nothing is added.
 			for(const auto& line: pasted)
 			{
-				if(const auto item = checklist_item_from(line.text); !item)
+				auto item = checklist_item_from(line.text);
+				if(!item)
 				{
 					m_status.report("Line " + std::to_string(line.line) + ": " + checklist_refusal(item.error()));
 					m_settled.emit();
 					return;
 				}
+				clean.push_back(std::move(*item));
 			}
 		}
-		std::vector<std::string> lines;
-		for(const auto& line: pasted)
+		else
 		{
-			lines.push_back(line.text);
-		}
-		const auto result = m_db.add_items(checklist_id, lines.empty() ? std::vector<std::string>{typed} : lines);
-		if(!result)
-		{
-			std::size_t room = 0;
-			if(result.error() == checklist_error::too_many_items)
+			auto item = checklist_item_from(pasted.empty() ? typed : pasted.front().text);
+			if(!item)
 			{
-				for(const auto& c: m_db.checklists_for(m_task_id))
-				{
-					if(c.id == checklist_id && c.items.size() < items_per_checklist_max)
-					{
-						room = items_per_checklist_max - c.items.size();
-					}
-				}
+				m_status.report(checklist_refusal(item.error()));
+				m_settled.emit();
+				return;
 			}
-			refused(result.error(), checklist_id, room);
+			clean.push_back(std::move(*item));
+		}
+		const auto held  = m_pending.contains(checklist_id) ? m_pending.at(checklist_id).size() : std::size_t{0};
+		const auto taken = stored->items.size() + held;
+		if(taken + clean.size() > items_per_checklist_max)
+		{
+			const auto room = taken < items_per_checklist_max ? items_per_checklist_max - taken : std::size_t{0};
+			m_status.report(checklist_refusal(checklist_error::too_many_items, room));
+			m_settled.emit();
 			return;
 		}
-		const auto added = result->size();
+		auto& pending = m_pending[checklist_id];
+		for(auto& text: clean)
+		{
+			pending.push_back(pending_item{.n = m_next_pending++, .text = std::move(text)});
+		}
+		const auto added = clean.size();
 		if(!redraw_checklist(checklist_id, std::string{}))
 		{
+			m_pending_changed.emit();
 			m_settled.emit();
 			return;
 		}
 		focus(checklist_id_of(checklist_id, "-new"));
-		m_status.announce(added == 1 ? std::string{"Added."} : "Added " + std::to_string(added) + " items.",
+		m_status.announce(added == 1 ? std::string{"Added. Save changes to keep it."}
+		                             : "Added " + std::to_string(added) + " items. Save changes to keep them.",
 		                  std::exchange(m_moved_note, {}));
+		m_pending_changed.emit();
 		m_settled.emit();
+	}
+
+	std::unique_ptr<Wt::WContainerWidget> checklist_panel::make_pending_row(block& b, long long checklist_id,
+	                                                                        const pending_item& item)
+	{
+		const auto id = "checklist-pending-" + std::to_string(item.n);
+		auto       li = std::make_unique<Wt::WContainerWidget>();
+		li->setHtmlTagName("li");
+		li->setId(id);
+		// No box, no Edit, no moves: not an item yet. No data-checklist-item,
+		// so a drag (checklist.js) never counts it.
+		li->setStyleClass("checklist-item checklist-item-pending-row");
+		ui::add_text(li.get(), item.text, "checklist-item-text")->setId(id + "-text");
+		ui::add_text(li.get(), "Not saved", "state-pill state-pill-draft checklist-item-pending");
+		auto* const actions = li->addNew<Wt::WContainerWidget>();
+		actions->setStyleClass("checklist-item-actions");
+		auto* const remove =
+		  ui::add_button(actions, "Remove", ui::button_kind::destructive, id + "-remove", ui::button_size::small);
+		ui::set_button_label(remove, "Remove", item.text);
+		const auto n = item.n;
+		remove->clicked().connect([this, checklist_id, n] { remove_pending(checklist_id, n); });
+		b.pending_rows[item.n] = li.get();
+		return li;
+	}
+
+	void checklist_panel::remove_pending(long long checklist_id, int n)
+	{
+		// Nothing is written, but a signed-out tab is retired as for any press.
+		if(!m_deps.check())
+		{
+			return;
+		}
+		const auto list = m_pending.find(checklist_id);
+		if(list == m_pending.end())
+		{
+			return;
+		}
+		auto&      items = list->second;
+		const auto at    = std::ranges::find_if(items, [n](const pending_item& p) { return p.n == n; });
+		if(at == items.end())
+		{
+			return;
+		}
+		// The focus goes to the next pending item's Remove, else the one
+		// before, else the add field.
+		std::string next;
+		if(at + 1 != items.end())
+		{
+			next = "checklist-pending-" + std::to_string((at + 1)->n) + "-remove";
+		}
+		else if(at != items.begin())
+		{
+			next = "checklist-pending-" + std::to_string((at - 1)->n) + "-remove";
+		}
+		items.erase(at);
+		if(items.empty())
+		{
+			m_pending.erase(list);
+		}
+		if(const auto b = m_blocks.find(checklist_id); b != m_blocks.end())
+		{
+			if(const auto row = b->second.pending_rows.find(n); row != b->second.pending_rows.end())
+			{
+				if(b->second.items != nullptr)
+				{
+					b->second.items->removeWidget(row->second);
+				}
+				b->second.pending_rows.erase(row);
+			}
+		}
+		focus_or_fallback(next, checklist_id);
+		m_status.announce("Removed.");
+		m_pending_changed.emit();
+		m_settled.emit();
+	}
+
+	bool checklist_panel::drop_pending(long long checklist_id)
+	{
+		if(m_pending.erase(checklist_id) == 0)
+		{
+			return false;
+		}
+		m_pending_changed.emit();
+		return true;
+	}
+
+	std::size_t checklist_panel::pending_count() const
+	{
+		std::size_t count = 0;
+		for(const auto& [id, items]: m_pending)
+		{
+			count += items.size();
+		}
+		return count;
+	}
+
+	std::map<long long, std::vector<std::string>> checklist_panel::pending_by_checklist() const
+	{
+		std::map<long long, std::vector<std::string>> out;
+		for(const auto& [id, items]: m_pending)
+		{
+			for(const auto& item: items)
+			{
+				out[id].push_back(item.text);
+			}
+		}
+		return out;
+	}
+
+	void checklist_panel::discard_pending()
+	{
+		if(m_pending.empty())
+		{
+			return;
+		}
+		m_pending.clear();
+		for(auto& [id, b]: m_blocks)
+		{
+			for(const auto& [n, row]: b.pending_rows)
+			{
+				if(b.items != nullptr)
+				{
+					b.items->removeWidget(row);
+				}
+			}
+			b.pending_rows.clear();
+		}
+		m_pending_changed.emit();
+	}
+
+	pending_commit checklist_panel::commit_pending()
+	{
+		pending_commit out;
+		if(m_pending.empty())
+		{
+			return out;
+		}
+		// In the order the checklists are drawn, then any other.
+		std::vector<long long> ids;
+		for(const auto id: m_order)
+		{
+			if(m_pending.contains(id))
+			{
+				ids.push_back(id);
+			}
+		}
+		for(const auto& [id, items]: m_pending)
+		{
+			if(!std::ranges::contains(ids, id))
+			{
+				ids.push_back(id);
+			}
+		}
+		bool changed = false;
+		for(const auto id: ids)
+		{
+			std::vector<std::string> texts;
+			for(const auto& item: m_pending.at(id))
+			{
+				texts.push_back(item.text);
+			}
+			const auto result = m_db.add_items(id, texts);
+			if(result)
+			{
+				out.added += static_cast<int>(result->size());
+				m_pending.erase(id);
+				changed = true;
+				redraw_checklist(id);
+				continue;
+			}
+			switch(result.error())
+			{
+			case checklist_error::stale:
+			{
+				// The checklist is gone: its block stays drawn with them until a
+				// press redraws it, so the words can still be read.
+				const auto b    = m_blocks.find(id);
+				const auto name = b == m_blocks.end() ? std::string{} : b->second.drawn.name;
+				out.refusals.push_back("These items weren't added: the checklist " + quoted(name) + " was deleted.");
+				break;
+			}
+			case checklist_error::too_many_items:
+			{
+				std::size_t room = 0;
+				for(const auto& c: m_db.checklists_for(m_task_id))
+				{
+					if(c.id == id && c.items.size() < items_per_checklist_max)
+					{
+						room = items_per_checklist_max - c.items.size();
+					}
+				}
+				out.refusals.push_back(checklist_refusal(checklist_error::too_many_items, room));
+				break;
+			}
+			default:
+				out.refusals.push_back(checklist_refusal(result.error()));
+				break;
+			}
+		}
+		if(changed)
+		{
+			m_pending_changed.emit();
+		}
+		return out;
 	}
 
 	void checklist_panel::open_edit_on(long long item_id)
@@ -1376,6 +1643,10 @@ namespace tasks
 		{
 			return true;
 		}
+		if(m_pending.contains(checklist_id))
+		{
+			return true;
+		}
 		const auto found = m_blocks.find(checklist_id);
 		return found != m_blocks.end() && found->second.add_field != nullptr &&
 		       !text::is_blank(found->second.add_field->text().toUTF8());
@@ -1636,6 +1907,18 @@ namespace tasks
 	                                    const std::string& build)
 	{
 		drop_item(checklist_id, item_id, index, build);
+	}
+
+	void checklist_panel::remove_pending_for_test(int n)
+	{
+		for(const auto& [id, items]: m_pending)
+		{
+			if(std::ranges::any_of(items, [n](const pending_item& p) { return p.n == n; }))
+			{
+				remove_pending(id, n);
+				return;
+			}
+		}
 	}
 
 	void checklist_panel::move_item_for_test(long long item_id, int step)
