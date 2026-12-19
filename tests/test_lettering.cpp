@@ -434,7 +434,6 @@ TEST_CASE("lettering: extra credit outside every meeting credits the visit's ove
 	REQUIRE(r.size() == 1);
 	CHECK(r[0].phase == meeting_phase::ended);
 	CHECK(r[0].earned == 75min);
-	CHECK_FALSE(r[0].inside_meetings);
 	CHECK_FALSE(r[0].needs_sign_out);
 }
 
@@ -444,7 +443,6 @@ TEST_CASE("lettering: extra credit leaves out the time inside a meeting", "[lett
 	                      {terminal(1, at(15h)), terminal(2, at(18h))}, next_morning());
 	REQUIRE(r.size() == 1);
 	CHECK(r[0].earned == 60min);
-	CHECK_FALSE(r[0].inside_meetings);
 }
 
 TEST_CASE("lettering: window wholly inside a later meeting earns nothing", "[lettering]")
@@ -453,7 +451,6 @@ TEST_CASE("lettering: window wholly inside a later meeting earns nothing", "[let
 	                      {terminal(1, at(15h)), terminal(2, at(19h))}, next_morning());
 	REQUIRE(r.size() == 1);
 	CHECK(r[0].earned == 0s);
-	CHECK(r[0].inside_meetings);
 }
 
 TEST_CASE("lettering: overlapping windows count once", "[lettering]")
@@ -465,7 +462,6 @@ TEST_CASE("lettering: overlapping windows count once", "[lettering]")
 	CHECK(r[0].earned == 120min);
 	CHECK(r[1].w.id == 2);
 	CHECK(r[1].earned == 60min);
-	CHECK_FALSE(r[1].inside_meetings);
 }
 
 TEST_CASE("lettering: a forgotten sign-out earns nothing and marks the window", "[lettering]")
@@ -509,6 +505,17 @@ TEST_CASE("lettering: a window across the autumn change is its real length", "[l
 	CHECK(r[0].earned == 3h);
 }
 
+TEST_CASE("lettering: a window across the spring change is its real length", "[lettering]")
+{
+	// 1:30 am to 3:30 am on the night the clocks go forward is one hour.
+	constexpr year_month_day change = 2027y / March / 14;
+	const auto               r      = extras({window_on(1, change, 1h + 30min, 3h + 30min)}, {},
+	                                         {terminal(1, at(change, 1h)), terminal(2, at(change, 4h))}, at(change, 12h), change);
+	REQUIRE(r.size() == 1);
+	CHECK(r[0].window.end - r[0].window.start == 1h);
+	CHECK(r[0].earned == 1h);
+}
+
 TEST_CASE("lettering: figures with extra credit can pass 100 percent and are Met", "[lettering]")
 {
 	const auto                    m = meeting_on(1, the_day, 15h, 16h);
@@ -520,7 +527,6 @@ TEST_CASE("lettering: figures with extra credit can pass 100 percent and are Met
 	CHECK(f.credited == 2h);
 	CHECK(f.scheduled_so_far == 1h);
 	CHECK(f.extra_credited == 1h);
-	CHECK(f.extra_needs_sign_out == 0);
 	CHECK(attendance::so_far_percent(f) == 200);
 	CHECK(attendance::standing_of(f, 80) == standing::met);
 }
@@ -557,6 +563,30 @@ TEST_CASE("lettering: running percent takes extra credit at the next ended meeti
 	const std::vector<std::optional<int>> expected{50, 100};
 	CHECK(attendance::running_percent(results, ex) == expected);
 	CHECK(attendance::running_percent(results, {}) == attendance::running_percent(results));
+}
+
+TEST_CASE("lettering: running percent takes extra credit after the last ended meeting at that meeting",
+          "[lettering]")
+{
+	const year_month_day          day1 = the_day;
+	const year_month_day          day2{sys_days{the_day} + days{1}};
+	const year_month_day          day3{sys_days{the_day} + days{2}};
+	const year_month_day          day4{sys_days{the_day} + days{3}};
+	const std::vector<meeting>    meetings{meeting_on(1, day1, 15h, 16h), meeting_on(2, day2, 15h, 16h),
+                                      meeting_on(3, day4, 15h, 16h)};
+	const std::vector<entry_view> entries{
+	  terminal(1, at(day1, 15h)), terminal(2, at(day1, 15h, 30min)), terminal(3, at(day2, 15h)),
+	  terminal(4, at(day2, 16h)), terminal(5, at(day3, 15h)),        terminal(6, at(day3, 16h)),
+	};
+	// Day 3's evening: the window has ended, day 4's meeting is to come.
+	const auto now     = at(day3, 20h);
+	const auto results = attendance::results_for(meetings, day1, entries, now, chicago());
+	const auto ex      = extras({window_on(1, day3, 15h, 16h)}, meetings, entries, now, day1);
+	REQUIRE(ex.size() == 1);
+	CHECK(ex[0].earned == 1h);
+	// (30 min + 1 h + 1 h) / 2 h at day 2's point.
+	const std::vector<std::optional<int>> expected{50, 125, std::nullopt};
+	CHECK(attendance::running_percent(results, ex) == expected);
 }
 
 TEST_CASE("lettering: the days a schedule's reads cover take in its windows", "[lettering]")

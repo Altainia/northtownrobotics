@@ -158,21 +158,6 @@ namespace attendance
 			return out;
 		}
 
-		// Wall times in order and not collapsed by the spring change.
-		std::optional<schedule_error> window_times_refusal(const extra_credit& w)
-		{
-			if(!w.day.ok())
-			{
-				return schedule_error::bad_date;
-			}
-			const meeting shape{.id = w.id, .day = w.day, .start = w.start, .end = w.end};
-			if(meeting_refusal(shape).has_value() || collapses(shape, zone_or_null()))
-			{
-				return schedule_error::window_bad_times;
-			}
-			return std::nullopt;
-		}
-
 		long long last_id(Wt::Dbo::Session& session)
 		{
 			return session.query<long long>("select last_insert_rowid()").resultValue();
@@ -500,7 +485,7 @@ namespace attendance
 	std::expected<long long, schedule_error> schedule_db::add_extra_credit(long long           schedule_id,
 	                                                                       const extra_credit& w)
 	{
-		if(const auto refused = window_times_refusal(w); refused.has_value())
+		if(const auto refused = window_refusal(w, zone_or_null()); refused.has_value())
 		{
 			return refuse<long long>(*refused);
 		}
@@ -532,7 +517,7 @@ namespace attendance
 	std::expected<void, schedule_error> schedule_db::update_extra_credit(long long           schedule_id,
 	                                                                     const extra_credit& w)
 	{
-		if(const auto refused = window_times_refusal(w); refused.has_value())
+		if(const auto refused = window_refusal(w, zone_or_null()); refused.has_value())
 		{
 			return refuse<void>(*refused);
 		}

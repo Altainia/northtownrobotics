@@ -384,7 +384,7 @@ TEST_CASE("extra credit is in the figures, a line under them and the recent tabl
 
 	// The window's row among the recent meetings, newest first: Wed's window,
 	// then Tue's meeting, then Mon's.
-	const auto start = html.find("Recent meetings, newest first");
+	const auto start = html.find("Recent meetings and extra credit, newest first");
 	const auto end   = html.find(R"(id="lettering-7-all")");
 	REQUIRE(start != std::string::npos);
 	REQUIRE(end != std::string::npos);
@@ -400,6 +400,7 @@ TEST_CASE("extra credit is in the figures, a line under them and the recent tabl
 	// Show all lists it too, and still counts meetings only.
 	const auto all = render(*find_by_id<Wt::WWidget>(root, "lettering-7-all"));
 	CHECK(all.find("Show all 3 meetings") != std::string::npos);
+	CHECK(all.find("Every meeting and extra credit, oldest first") != std::string::npos);
 	CHECK(row_holding(all, "Extra credit").find("1 h 20 min") != std::string::npos);
 
 	// The legend says the running line includes it.
@@ -468,4 +469,27 @@ TEST_CASE("the chart's running line takes extra credit in", "[lettering_card]")
 	CHECK(chart.bars[2].running == 59);
 	CHECK(chart.includes_extra);
 	CHECK_FALSE(attendance::build_lettering_chart(five_meetings(), 80, {}, 2026y).includes_extra);
+}
+
+TEST_CASE("the legend claims no extra credit while no meeting has ended for it to join", "[lettering_card]")
+{
+	// A window before the season's first meeting, which is still to come.
+	const std::vector<meeting> meetings{meeting_on(1, 2026y / November / 27, 15h, 18h)};
+	const auto results = attendance::results_for(meetings, 2026y / November / 1, {}, noon, chicago());
+	REQUIRE(results.front().phase == attendance::meeting_phase::to_come);
+	const auto chart = attendance::build_lettering_chart(results, 80, {}, 2026y, one_window());
+	CHECK_FALSE(chart.includes_extra);
+	CHECK_FALSE(chart.bars.front().running.has_value());
+}
+
+TEST_CASE("a table of meetings alone keeps the meetings' captions", "[lettering_card]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	Wt::WContainerWidget       root;
+	attendance::add_lettering_card(&root, input_for(three_meetings(), attendance::card_viewer::coach), "h3");
+	const auto html = render(root);
+	CHECK(html.find("Recent meetings, newest first") != std::string::npos);
+	CHECK(html.find("Every meeting, oldest first") != std::string::npos);
+	CHECK(html.find("and extra credit") == std::string::npos);
 }

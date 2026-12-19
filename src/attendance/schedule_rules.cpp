@@ -222,6 +222,20 @@ namespace attendance
 		return std::nullopt;
 	}
 
+	std::optional<schedule_error> window_refusal(const extra_credit& w, const time_zone* zone)
+	{
+		if(!w.day.ok())
+		{
+			return schedule_error::bad_date;
+		}
+		const meeting shape{.id = w.id, .day = w.day, .start = w.start, .end = w.end};
+		if(meeting_refusal(shape).has_value() || collapses(shape, zone))
+		{
+			return schedule_error::window_bad_times;
+		}
+		return std::nullopt;
+	}
+
 	bool collapses(const meeting& m, const time_zone* zone)
 	{
 		if(zone == nullptr)

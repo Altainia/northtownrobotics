@@ -316,6 +316,12 @@ namespace attendance
 			}
 		}
 
+		// Whether a table of `rows` lists a window, so its caption names both.
+		bool lists_extra(const std::vector<card_row>& rows)
+		{
+			return std::ranges::any_of(rows, [](const card_row& row) { return row.extra != nullptr; });
+		}
+
 		// A table of `rows` (the chart's text): Meeting, Scheduled, Credited,
 		// and, when `correct` is given, Correct… on each meeting that has
 		// started and each window. A window's Scheduled cell is "Extra
@@ -376,9 +382,13 @@ namespace attendance
 	                                      const std::vector<extra_result>& extras)
 	{
 		lettering_chart out;
-		out.threshold      = threshold;
-		out.includes_extra = std::ranges::any_of(
-		  extras, [](const extra_result& x) { return x.phase == meeting_phase::ended && x.earned.count() > 0; });
+		out.threshold = threshold;
+		// Only when a window's credit joined a point of the line: with no
+		// ended meeting there is no point for it to join (running_percent).
+		out.includes_extra =
+		  std::ranges::any_of(results, [](const meeting_result& r) { return r.phase == meeting_phase::ended; }) &&
+		  std::ranges::any_of(
+		    extras, [](const extra_result& x) { return x.phase == meeting_phase::ended && x.earned.count() > 0; });
 		const auto running = running_percent(results, extras);
 		for(std::size_t i = 0; i < results.size(); ++i)
 		{
@@ -490,15 +500,21 @@ namespace attendance
 		}
 		else
 		{
-			add_meetings_table(card, prefix, "Recent meetings, newest first", recent, in, correct);
+			add_meetings_table(card, prefix,
+			                   lists_extra(recent) ? "Recent meetings and extra credit, newest first"
+			                                       : "Recent meetings, newest first",
+			                   recent, in, correct);
 		}
 
 		// Every meeting, oldest first (the chart's order), with the listed
 		// windows: the chart's text. The summary counts meetings only.
-		auto* const all = ui::add_disclosure(card, prefix + "-all", "lettering-all",
-		                                     "Show all " + meetings_count(in.results.size()), false);
-		add_meetings_table(all, prefix, "Every meeting, oldest first",
-		                   merged_rows(in, [](const meeting_result&) { return true; }), in, nullptr);
+		auto* const all   = ui::add_disclosure(card, prefix + "-all", "lettering-all",
+		                                       "Show all " + meetings_count(in.results.size()), false);
+		const auto  every = merged_rows(in, [](const meeting_result&) { return true; });
+		add_meetings_table(all, prefix,
+		                   lists_extra(every) ? "Every meeting and extra credit, oldest first"
+		                                      : "Every meeting, oldest first",
+		                   every, in, nullptr);
 		return card;
 	}
 

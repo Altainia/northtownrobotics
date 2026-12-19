@@ -2340,6 +2340,78 @@ TEST_CASE("add, edit and remove a window in the popup", "[schedules_view][extra]
 	check_still_on(*widget, f.navigated, true);
 }
 
+TEST_CASE("two windows on one day are named by their times", "[schedules_view][extra]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	f.r.now       = local(2027y / January / 1, 12h);
+	const auto id = *f.schedules.create("Build season", "80");
+	REQUIRE(f.schedules.add_extra_credit(
+	  id, attendance::extra_credit{.day = 2027y / January / 4, .start = 9h, .end = 10h}));
+	REQUIRE(f.schedules.add_extra_credit(
+	  id, attendance::extra_credit{.day = 2027y / January / 4, .start = 16h, .end = 18h}));
+	auto       widget = f.open(attendance::schedule_dates_path(id));
+	const auto html   = render(*widget);
+	for(const std::string when: {"Mon, Jan 4 · 9:00 am – 10:00 am", "Mon, Jan 4 · 4:00 pm – 6:00 pm"})
+	{
+		INFO(when);
+		const auto hidden = R"(<span class="visually-hidden"> the extra credit on )" + when + "</span>";
+		// Edit and Remove each.
+		const auto first = html.find(hidden);
+		REQUIRE(first != std::string::npos);
+		CHECK(html.find(hidden, first + 1) != std::string::npos);
+	}
+	CHECK(html.find("the extra credit on Jan 4, 2027") == std::string::npos);
+}
+
+TEST_CASE("removing a row sends the focus to the month's next row of either kind, else the one before",
+          "[schedules_view][extra]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	f.r.now       = local(2027y / January / 1, 12h);
+	const auto id = *f.schedules.create("Build season", "80");
+	const auto w1 = *f.schedules.add_extra_credit(
+	  id, attendance::extra_credit{.day = 2027y / January / 4, .start = 9h, .end = 10h});
+	const auto m1 =
+	  *f.schedules.add_meeting(id, attendance::meeting{.day = 2027y / January / 4, .start = 15h, .end = 18h});
+	const auto w2 = *f.schedules.add_extra_credit(
+	  id, attendance::extra_credit{.day = 2027y / January / 20, .start = 9h, .end = 10h});
+	const auto m2 =
+	  *f.schedules.add_meeting(id, attendance::meeting{.day = 2027y / January / 25, .start = 15h, .end = 18h});
+	// Another month's row is never the one focused.
+	REQUIRE(f.schedules.add_meeting(id, attendance::meeting{.day = 2027y / February / 1, .start = 15h, .end = 18h}));
+	auto widget = f.open(attendance::schedule_dates_path(id));
+	REQUIRE(widget != nullptr);
+	auto&       page  = page_of(*widget);
+	auto* const asked = find_by_id<ui::modal_dialog>(*widget, "attendance-schedule-confirm");
+	REQUIRE(asked != nullptr);
+	std::string focus;
+	asked->closed().connect([&focus, asked] { focus = asked->focus_after_for_test(); });
+	const auto edit_of = [](std::string_view kind, long long row) {
+		return "attendance-" + std::string{kind} + "-" + std::to_string(row) + "-edit";
+	};
+
+	// A window followed by a meeting: the meeting.
+	page.remove_extra_for_test(w1);
+	click(*widget, "attendance-extra-remove-action");
+	CHECK(focus == edit_of("meeting", m1));
+	// A meeting followed by a window: the window.
+	page.remove_meeting_for_test(m1);
+	click(*widget, "attendance-meeting-remove-action");
+	CHECK(focus == edit_of("extra", w2));
+	// The month's last row: the one before it.
+	page.remove_meeting_for_test(m2);
+	click(*widget, "attendance-meeting-remove-action");
+	CHECK(focus == edit_of("extra", w2));
+	// Nothing left in the month: the heading.
+	page.remove_extra_for_test(w2);
+	click(*widget, "attendance-extra-remove-action");
+	CHECK(focus == "attendance-meetings-heading");
+}
+
 TEST_CASE("a window removed in another tab answers its Edit and Remove", "[schedules_view][extra]")
 {
 	Wt::Test::WTestEnvironment environment;

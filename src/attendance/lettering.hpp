@@ -113,9 +113,6 @@ namespace attendance
 		meeting_phase        phase{meeting_phase::to_come}; // from the whole window
 		std::chrono::seconds earned{0};                     // 0 unless ended
 		bool                 needs_sign_out{false};         // only when ended
-		// Nothing of the window is left once the day's meetings are taken
-		// out (a meeting added after the window may cover it).
-		bool inside_meetings{false};
 	};
 
 	// The windows on or after `from`, ordered by (day, start, id). Each earns
@@ -123,7 +120,10 @@ namespace attendance
 	// day and every earlier window that day (by start, id) are taken out, so
 	// time inside a meeting is never extra and minutes two windows share
 	// count once, to the earlier. `entries` are one student's; derive_day
-	// runs once per date.
+	// runs once per date. Whether a window is wholly inside meetings (the
+	// Dates row's note, the store's refusal) is decided on wall minutes by
+	// all_inside_meetings (schedule_rules.hpp), the store's rule; here a
+	// covered window simply earns nothing.
 	std::vector<extra_result> extra_results_for(const std::vector<extra_credit>& windows,
 	                                            const std::vector<meeting>& meetings, year_month_day from,
 	                                            const std::vector<entry_view>& entries, sys_seconds now,
@@ -148,13 +148,13 @@ namespace attendance
 	struct figures
 	{
 		std::chrono::seconds scheduled_so_far{0};
-		std::chrono::seconds credited{0}; // extra_credited included
+		// extra_credited included, so credited may pass scheduled_so_far.
+		std::chrono::seconds credited{0};
 		std::chrono::seconds still_to_come{0};
 		int                  ended{0};
 		int                  to_come{0}; // in-progress meetings included
 		int                  needs_sign_out{0};
 		std::chrono::seconds extra_credited{0};
-		int                  extra_needs_sign_out{0};
 		friend bool          operator==(const figures&, const figures&) = default;
 	};
 
@@ -164,7 +164,7 @@ namespace attendance
 	figures figures_of(const std::vector<meeting_result>& results, const std::vector<extra_result>& extras);
 
 	// credited ÷ scheduled so far, rounded down; nullopt while no meeting has
-	// ended.
+	// ended. Over 100 when extra credit takes credited past scheduled time.
 	std::optional<int> so_far_percent(const figures& f);
 	// (credited + still to come) ÷ (scheduled so far + still to come),
 	// rounded down; nullopt when there are no meetings.

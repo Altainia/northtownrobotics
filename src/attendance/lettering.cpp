@@ -212,7 +212,6 @@ namespace attendance
 					left          = cut(left, mw.start, mw.end);
 				}
 			}
-			r.inside_meetings = left.empty();
 			// Earlier windows that day come before this one in `chosen`.
 			for(std::size_t j = i; j-- > 0 && chosen[j].day == w.day;)
 			{
@@ -246,10 +245,6 @@ namespace attendance
 			}
 			f.credited += x.earned;
 			f.extra_credited += x.earned;
-			if(x.needs_sign_out)
-			{
-				++f.extra_needs_sign_out;
-			}
 		}
 		return f;
 	}

@@ -82,10 +82,17 @@ namespace attendance
 
 	// Every wall minute of the window is inside one of the meetings on its
 	// day (meetings on other days ignored): it would add no extra credit.
+	// The one rule for "inside meetings": decided on wall minutes, as the
+	// store refuses a window, never on instants.
 	bool all_inside_meetings(const extra_credit& w, const std::vector<meeting>& meetings);
 
 	// bad_times when a time is outside 0..1439 or end <= start.
 	std::optional<schedule_error> meeting_refusal(const meeting& m);
+
+	// bad_date for a day that is not a date; window_bad_times when a time is
+	// outside 0..1439, end <= start, or (given a zone) the spring change
+	// makes the window no time at all (collapses, below).
+	std::optional<schedule_error> window_refusal(const extra_credit& w, const time_zone* zone = nullptr);
 
 	// std::chrono::weekday has no operator<, so a set of them needs an
 	// order: Sunday first, as c_encoding() counts.

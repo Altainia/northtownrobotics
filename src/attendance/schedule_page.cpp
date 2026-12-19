@@ -110,6 +110,60 @@ namespace attendance
 		};
 
 		// The Students' ids: a student's row and its two buttons.
+		enum class row_kind
+		{
+			meeting,
+			window,
+		};
+
+		// The Edit to focus once the row (`kind`, `id`) is removed from the
+		// Dates tab: the next row of its month in the order the month draws
+		// them (by day, then start, a meeting before a window starting with
+		// it), of either kind; else the row before it; empty when it was the
+		// month's only row, or is not listed.
+		std::string edit_after_removal(const std::vector<meeting>& meetings, const std::vector<extra_credit>& windows,
+		                               row_kind kind, long long id)
+		{
+			struct row
+			{
+				year_month_day       day;
+				std::chrono::minutes start;
+				row_kind             kind;
+				long long            id;
+			};
+			std::vector<row> rows;
+			for(const auto& m: meetings)
+			{
+				rows.push_back(row{.day = m.day, .start = m.start, .kind = row_kind::meeting, .id = m.id});
+			}
+			for(const auto& w: windows)
+			{
+				rows.push_back(row{.day = w.day, .start = w.start, .kind = row_kind::window, .id = w.id});
+			}
+			std::ranges::stable_sort(rows, {}, [](const row& r) { return std::tuple{r.day, r.start, r.kind}; });
+			const auto at = std::ranges::find_if(rows, [&](const row& r) { return r.kind == kind && r.id == id; });
+			if(at == rows.end())
+			{
+				return {};
+			}
+			const auto same_month = [&at](const row& r) {
+				return r.day.year() == at->day.year() && r.day.month() == at->day.month();
+			};
+			const auto edit_of = [](const row& r) {
+				return std::string{r.kind == row_kind::meeting ? "attendance-meeting-" : "attendance-extra-"} +
+				       std::to_string(r.id) + "-edit";
+			};
+			if(const auto following = std::next(at); following != rows.end() && same_month(*following))
+			{
+				return edit_of(*following);
+			}
+			if(at != rows.begin() && same_month(*std::prev(at)))
+			{
+				return edit_of(*std::prev(at));
+			}
+			return {};
+		}
+
 		std::string assigned_id(long long uid, std::string_view suffix = {})
 		{
 			return "attendance-assigned-" + std::to_string(uid) + std::string{suffix};
@@ -1091,7 +1145,8 @@ namespace attendance
 		{
 			return;
 		}
-		const auto  on   = "the extra credit on " + display::short_date(w.day, m_deps.formats, true);
+		// The times too: two windows may share a day.
+		const auto  on   = "the extra credit on " + display::event_when(span_of(w), m_deps.formats, today.year());
 		auto* const edit = actions->addNew<ui::scripted_slot>(
 		  [this, eid, on, id = w.id](Wt::WContainerWidget* holder) {
 			  auto* const button = ui::add_button(holder, "Edit", ui::button_kind::secondary,
@@ -1661,25 +1716,17 @@ namespace attendance
 	void schedule_page::remove_confirmed(long long mid)
 	{
 		m_asking_remove = 0;
-		// Where the focus goes once the row has gone: the month's next row's
-		// Edit, else the section's heading; the summary when a refusal shows.
+		// Where the focus goes once the row has gone: the Edit of the month's
+		// next row of either kind, else the one before, else the section's
+		// heading; the summary when a refusal shows.
 		const auto focus_on = [this](const std::string& id) { focus_after_question(id, meetings_heading); };
 		if(!may_write(nullptr))
 		{
 			focus_on({});
 			return;
 		}
-		const auto  meetings = m_db.meetings_of(m_id);
-		std::string next;
-		if(const auto at = std::ranges::find(meetings, mid, &meeting::id); at != meetings.end())
-		{
-			const auto following = std::next(at);
-			if(following != meetings.end() && following->day.year() == at->day.year() &&
-			   following->day.month() == at->day.month())
-			{
-				next = "attendance-meeting-" + std::to_string(following->id) + "-edit";
-			}
-		}
+		const auto next =
+		  edit_after_removal(m_db.meetings_of(m_id), m_db.extra_credit_of(m_id), row_kind::meeting, mid);
 		const auto removed = m_db.remove_meeting(m_id, mid);
 		if(!removed)
 		{
@@ -1810,9 +1857,9 @@ namespace attendance
 			return;
 		}
 		const extra_credit w{.id = m_extra.extra_id, .day = read->day, .start = read->start, .end = read->end};
-		if(meeting_refusal(meeting{.id = w.id, .day = w.day, .start = w.start, .end = w.end}).has_value())
+		if(const auto bad = window_refusal(w, team_zone().value_or(nullptr)); bad.has_value())
 		{
-			refused.on(f.end, schedule_refusal(schedule_error::window_bad_times));
+			refused.on(*bad == schedule_error::bad_date ? f.date : f.end, schedule_refusal(*bad));
 			report_form(refused.sentence);
 			return;
 		}
@@ -1920,26 +1967,15 @@ namespace attendance
 	void schedule_page::remove_extra_confirmed(long long eid)
 	{
 		m_asking_extra_remove = 0;
-		// Where the focus goes once the row has gone: the month's next
-		// window's Edit, else the section's heading; the summary when a
-		// refusal shows.
+		// Where the focus goes once the row has gone: as for a meeting.
 		const auto focus_on = [this](const std::string& id) { focus_after_question(id, meetings_heading); };
 		if(!may_write(nullptr))
 		{
 			focus_on({});
 			return;
 		}
-		const auto  windows = m_db.extra_credit_of(m_id);
-		std::string next;
-		if(const auto at = std::ranges::find(windows, eid, &extra_credit::id); at != windows.end())
-		{
-			const auto following = std::next(at);
-			if(following != windows.end() && following->day.year() == at->day.year() &&
-			   following->day.month() == at->day.month())
-			{
-				next = "attendance-extra-" + std::to_string(following->id) + "-edit";
-			}
-		}
+		const auto next =
+		  edit_after_removal(m_db.meetings_of(m_id), m_db.extra_credit_of(m_id), row_kind::window, eid);
 		const auto removed = m_db.remove_extra_credit(m_id, eid);
 		if(!removed)
 		{

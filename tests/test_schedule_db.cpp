@@ -199,7 +199,7 @@ TEST_CASE("schedules: a version 1 attendance database is migrated to 3, backed u
 	CHECK_FALSE(std::filesystem::exists(fresh.dir / "backups"));
 }
 
-TEST_CASE("schedules: version 2 finds the tables already there and only stamps", "[schedule_db]")
+TEST_CASE("schedules: a later version finds the tables already there and only stamps", "[schedule_db]")
 {
 	const auto file = make_scratch("schedules-migration-present");
 	std::thread{[&] { attendance::attendance_db opened{file.db}; }}.join();
@@ -238,6 +238,17 @@ TEST_CASE("schedules: a version 2 database gains the extra-credit table at 3, me
 		CHECK(schedules.meetings_of(s).size() == 1);
 		CHECK(schedules.extra_credit_of(s).empty());
 	}}.join();
+
+	// The upgrade's backup, of the version 2 file.
+	std::vector<std::filesystem::path> backups;
+	for(const auto& entry: std::filesystem::directory_iterator{old.dir / "backups"})
+	{
+		backups.push_back(entry.path());
+	}
+	REQUIRE(backups.size() == 1);
+	CHECK(backups.front().filename().string().find("-before-attendance-v2-to-v3.db") != std::string::npos);
+	CHECK(raw_count(backups.front().string(), attendance_version) == 2);
+	CHECK(raw_count(backups.front().string(), "select count(*) from attendance_meeting") == 1);
 }
 
 TEST_CASE("schedules: extra-credit windows", "[schedule_db]")

@@ -292,6 +292,29 @@ TEST_CASE("schedule rules: which months are drawn open", "[schedule_rules]")
 	CHECK_FALSE(month_drawn_open(2027y / March, 2027y / February / 22));
 }
 
+TEST_CASE("schedule rules: a window ends after it starts, on the same day", "[schedule_rules]")
+{
+	using attendance::extra_credit;
+	using attendance::window_refusal;
+	constexpr year_month_day day = 2027y / January / 4;
+	CHECK(window_refusal(extra_credit{.day = day, .start = 18h, .end = 15h}) == schedule_error::window_bad_times);
+	CHECK(window_refusal(extra_credit{.day = day, .start = 15h, .end = 15h}) == schedule_error::window_bad_times);
+	CHECK(window_refusal(extra_credit{.day = day, .start = -1min, .end = 15h}) == schedule_error::window_bad_times);
+	CHECK(window_refusal(extra_credit{.day = day, .start = 15h, .end = 1440min}) ==
+	      schedule_error::window_bad_times);
+	CHECK(window_refusal(extra_credit{.day = 2027y / February / 30, .start = 15h, .end = 18h}) ==
+	      schedule_error::bad_date);
+	CHECK_FALSE(window_refusal(extra_credit{.day = day, .start = 0min, .end = 1439min}).has_value());
+	// Made zero seconds long by the spring change, only with a zone to see it.
+	const auto*        chicago = std::chrono::locate_zone("America/Chicago");
+	const extra_credit gap{.day = 2027y / March / 14, .start = 2h + 10min, .end = 2h + 40min};
+	CHECK(window_refusal(gap, chicago) == schedule_error::window_bad_times);
+	CHECK_FALSE(window_refusal(gap).has_value());
+	CHECK_FALSE(
+	  window_refusal(extra_credit{.day = 2027y / March / 14, .start = 1h + 30min, .end = 3h + 30min}, chicago)
+	    .has_value());
+}
+
 TEST_CASE("schedule rules: a window all inside meetings", "[schedule_rules]")
 {
 	constexpr year_month_day       day = 2027y / January / 5;
