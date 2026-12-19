@@ -1009,6 +1009,17 @@ view. It needs `NORTHTOWN_TIMEZONE` (see [The team's time zone](#the-teams-time-
   domain's first migration**: its first start backs up `data/northtown.db` and stamps `attendance`
   at version 2, so rolling back means restoring that backup (see Deploying).
 
+  **Extra credit** is time outside meetings that still counts: a coach adds a window (a day, a
+  start and an end, on the same day) with **Add extra credit…** on a schedule's Dates tab
+  (`/attendance/schedules/<id>/extra/new`, and `/extra/<eid>` to edit it, without JavaScript),
+  where it is listed among the meetings tagged "Extra credit". Once a window has ended, each
+  student measured from its day or earlier is credited the time their visits overlap it, less any
+  time inside one of that day's meetings (a window wholly inside one is refused, and one a later
+  meeting covers says "Inside a meeting: adds nothing"); time shared by two windows counts once. The
+  credit is added to what a student has, never to the scheduled time, so it can lift a standing but
+  never lowers one, and the card says "Includes … of extra credit." with each window's row. The
+  release that adds it stamps `attendance` at version 3, with its own backup.
+
 `docs/known-issues.md` (under Attendance) has the behaviours worth knowing in advance.
 
 ## Test

@@ -14,7 +14,7 @@ import { openSection, sectionIds } from '../sections';
 import { expectToastContaining, holdToasts, raiseToast } from '../toasts';
 import { pdfBytes, removeSeededDocument, seedDocument, type SeededDocument } from '../document-fixtures';
 import { registerTerminalInPopup } from '../terminals';
-import { addMeeting, assignStudent, deleteScheduleIfPresent, newSchedule } from '../schedules';
+import { addExtraCredit, addMeeting, assignStudent, deleteScheduleIfPresent, newSchedule } from '../schedules';
 
 // No signed-in screen scrolls the page sideways, on a phone or a laptop.
 //
@@ -248,6 +248,7 @@ test.describe.serial('no page scrolls sideways', () => {
   let notificationId = '';
   let scheduleId = '';
   let meetingId = '';
+  let extraId = '';
   // The gallery fixture page's eight-photo section, and the robot showing a
   // gallery: each album photo's own page is swept.
   let gallerySection = '';
@@ -299,6 +300,8 @@ test.describe.serial('no page scrolls sideways', () => {
         /^attendance-meeting-(\d+)$/,
       )?.[1] ?? '';
     expect(meetingId).toMatch(/^\d+$/);
+    // An extra-credit window yesterday, for its row and its edit page.
+    extraId = await addExtraCredit(page, daysBefore(today, 1), '10:00', '11:00');
     await assignStudent(page, studentId, daysBefore(today, 3));
 
     await gotoSettled(page, '/attendance/terminals');
@@ -518,6 +521,8 @@ test.describe.serial('no page scrolls sideways', () => {
     `/attendance/schedules/${scheduleId}/meetings/pattern`,
     `/attendance/schedules/${scheduleId}/meetings/new`,
     `/attendance/schedules/${scheduleId}/meetings/${meetingId}`,
+    `/attendance/schedules/${scheduleId}/extra/new`,
+    `/attendance/schedules/${scheduleId}/extra/${extraId}`,
     `/attendance/schedules/${scheduleId}/students/assign`,
     `/attendance/schedules/${scheduleId}/students/${studentId}`,
   ];

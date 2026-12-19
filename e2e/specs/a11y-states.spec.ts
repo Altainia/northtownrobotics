@@ -60,7 +60,14 @@ import {
   setAttendanceNumber,
 } from '../accounts';
 import { openRegisterTerminal, registerTerminalInPopup } from '../terminals';
-import { addMeeting, assignStudent, deleteScheduleIfPresent, newSchedule, openScheduleFold } from '../schedules';
+import {
+  addExtraCredit,
+  addMeeting,
+  assignStudent,
+  deleteScheduleIfPresent,
+  newSchedule,
+  openScheduleFold,
+} from '../schedules';
 
 // THE STATE SWEEP — the companion to a11y.spec.ts's route sweep, and the
 // answer to a gap that shipped five times.
@@ -2424,6 +2431,76 @@ const states: PageState[] = [
       '[id^="lettering-"][id$="-all"] details',
     ],
     undo: async (page, scheme) => removeLettering(page, 'card', scheme),
+  },
+  {
+    // Add extra credit…, pressed on the Dates tab: the day and its times.
+    // Nothing is added.
+    name: 'the extra-credit popup',
+    session: 'admin',
+    lane: 'attendance',
+    reach: async (page, scheme) => {
+      await letteringSchedule(page, 'extra-popup', scheme, { meetings: false, assign: false, tab: 'dates' });
+      await openSchedulePopup(page, '#attendance-extra-new-open');
+      await expect(page.locator('#attendance-extra-date')).toBeFocused();
+    },
+    present: [
+      SCHEDULE_DIALOG,
+      'label[for="attendance-extra-date"]',
+      'label[for="attendance-extra-start"]',
+      'label[for="attendance-extra-end"]',
+      '#attendance-extra-save',
+    ],
+    undo: async (page, scheme) => removeLettering(page, 'extra-popup', scheme),
+  },
+  {
+    // A Dates month holding extra-credit windows beside the meetings: one
+    // tagged Extra credit, and one a meeting added later covers, with its
+    // note; the month's count names both kinds.
+    name: 'a Dates month holding extra credit',
+    session: 'admin',
+    lane: 'attendance',
+    reach: async (page, scheme) => {
+      const made = await letteringSchedule(page, 'extra-dates', scheme, { assign: false, tab: 'dates' });
+      const today = chicagoDay(new Date());
+      const yesterday = daysBefore(today, 1);
+      const covered = daysBefore(today, -6);
+      await addExtraCredit(page, yesterday, '10:00', '11:00');
+      await addExtraCredit(page, covered, '10:00', '11:00');
+      await addMeeting(page, covered, '09:00', '12:00');
+      await gotoSettled(page, `/attendance/schedules/${made.id}/dates`);
+      for (const day of [yesterday, covered]) {
+        await openScheduleFold(page, `attendance-meetings-${day.slice(0, 7)}-fold`);
+      }
+      await expect(page.locator('#attendance-meetings .attendance-extra-note')).toBeVisible();
+    },
+    present: [
+      '#attendance-meetings tr[id^="attendance-extra-"] .attendance-extra-tag',
+      '#attendance-meetings .attendance-extra-note',
+      '#attendance-meetings details[open] .attendance-fold-count',
+      '[id^="attendance-extra-"][id$="-edit"]',
+      '[id^="attendance-extra-"][id$="-remove"]',
+    ],
+    undo: async (page, scheme) => removeLettering(page, 'extra-dates', scheme),
+  },
+  {
+    // A record whose lettering card counts extra credit: the window's row
+    // in Recent meetings with its Correct…, the "Includes …" line and the
+    // chart's legend line.
+    name: 'a record with extra credit on its lettering card',
+    session: 'admin',
+    lane: 'attendance',
+    reach: async (page, scheme) => {
+      const made = await letteringSchedule(page, 'extra-card', scheme);
+      const yesterday = daysBefore(chicagoDay(new Date()), 1);
+      await addExtraCredit(page, yesterday, '10:00', '11:00');
+      await addOnDayPage(page, made.student, yesterday, '10:00');
+      await addOnDayPage(page, made.student, yesterday, '11:00');
+      await gotoSettled(page, `/attendance/student/${made.student}`);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await expect(page.locator(`#lettering-${made.id}-extra`)).toHaveText('Includes 1 h of extra credit.');
+    },
+    present: ['[id^="lettering-"][id$="-extra"]', '[id*="-correct-extra-"]', '.lettering-chart'],
+    undo: async (page, scheme) => removeLettering(page, 'extra-card', scheme),
   },
   {
     // The student's own record with Lettering requirements opened: drawn
