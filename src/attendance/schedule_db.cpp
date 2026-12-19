@@ -142,6 +142,33 @@ namespace attendance
 
 		using window_row = meeting_row;
 
+		extra_credit to_window(const window_row& row)
+		{
+			const auto& [id, day, start, end] = row;
+			return extra_credit{.id    = id,
+			                    .day   = parse_iso_day(day).value_or(year_month_day{}),
+			                    .start = std::chrono::minutes{start},
+			                    .end   = std::chrono::minutes{end}};
+		}
+
+		// How many windows the schedule has, counted in the database.
+		long long count_windows(Wt::Dbo::Session& session, long long schedule_id)
+		{
+			return session.query<long long>("select count(*) from attendance_extra_credit where schedule_id = ?")
+			  .bind(schedule_id)
+			  .resultValue();
+		}
+
+		// The window `window_id` is this schedule's.
+		bool window_exists(Wt::Dbo::Session& session, long long schedule_id, long long window_id)
+		{
+			return session
+			         .query<long long>("select count(*) from attendance_extra_credit where id = ? and schedule_id = ?")
+			         .bind(window_id)
+			         .bind(schedule_id)
+			         .resultValue() > 0;
+		}
+
 		std::vector<extra_credit> read_windows(Wt::Dbo::Session& session, long long schedule_id)
 		{
 			std::vector<extra_credit> out;
@@ -152,8 +179,7 @@ namespace attendance
 			                       .bind(schedule_id)
 			                       .resultList())
 			{
-				const auto m = to_meeting(row);
-				out.push_back(extra_credit{.id = m.id, .day = m.day, .start = m.start, .end = m.end});
+				out.push_back(to_window(row));
 			}
 			return out;
 		}
@@ -495,7 +521,7 @@ namespace attendance
 			                {
 				                return refuse<long long>(schedule_error::not_found);
 			                }
-			                if(read_windows(dbo(), schedule_id).size() >= static_cast<std::size_t>(extra_credit_max))
+			                if(count_windows(dbo(), schedule_id) >= extra_credit_max)
 			                {
 				                return refuse<long long>(schedule_error::too_many_windows);
 			                }
@@ -527,8 +553,7 @@ namespace attendance
 			                {
 				                return refuse<void>(schedule_error::not_found);
 			                }
-			                const auto existing = read_windows(dbo(), schedule_id);
-			                if(std::ranges::none_of(existing, [&](const extra_credit& e) { return e.id == w.id; }))
+			                if(!window_exists(dbo(), schedule_id, w.id))
 			                {
 				                return refuse<void>(schedule_error::window_gone);
 			                }
@@ -556,13 +581,7 @@ namespace attendance
 			                {
 				                return refuse<void>(schedule_error::not_found);
 			                }
-			                const auto there = dbo()
-			                                     .query<long long>("select count(*) from attendance_extra_credit "
-			                                                       "where id = ? and schedule_id = ?")
-			                                     .bind(window_id)
-			                                     .bind(schedule_id)
-			                                     .resultValue();
-			                if(there == 0)
+			                if(!window_exists(dbo(), schedule_id, window_id))
 			                {
 				                return refuse<void>(schedule_error::window_gone);
 			                }

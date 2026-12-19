@@ -11,6 +11,20 @@
 #include "tasks/task_db.hpp"
 #include "tasks_test_fixture.hpp"
 
+TEST_CASE("each scratch database path is a name of its own, ending .sqlite3")
+{
+	// Two calls with one stem, in one process, never share a file: ctest runs
+	// cases concurrently, and a case may make two (test_support's rule).
+	const auto first  = unique_temp_db_path("ntr-test-task-db-scratch");
+	const auto second = unique_temp_db_path("ntr-test-task-db-scratch");
+	CHECK(first != second);
+	CHECK(first.extension() == ".sqlite3");
+	CHECK(second.extension() == ".sqlite3");
+	const temp_db a{"ntr-test-task-db-scratch"};
+	const temp_db b{"ntr-test-task-db-scratch"};
+	CHECK(a.path() != b.path());
+}
+
 TEST_CASE("a fresh database is stamped at the tasks domain's newest version")
 {
 	// createTables() builds every mapped table in one pass on a fresh file.

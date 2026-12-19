@@ -1,5 +1,3 @@
-#include <unistd.h>
-
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
@@ -12,6 +10,7 @@
 #include "auth/session_data.hpp"
 #include "media/file_types.hpp"
 #include "tasks/attachment_resource.hpp"
+#include "temp_path.hpp"
 
 namespace
 {
@@ -28,9 +27,7 @@ namespace
 		std::filesystem::path root;
 
 		explicit sandbox(const std::string& name):
-		  base{std::filesystem::temp_directory_path() /
-		       ("ntr-attachment-resource-" + std::to_string(::getpid()) + "-" + name)},
-		  root{base / "root"}
+		  base{test_support::unique_temp_path("ntr-attachment-resource-" + name)}, root{base / "root"}
 		{
 			std::filesystem::remove_all(base);
 			std::filesystem::create_directories(root / "tasks");

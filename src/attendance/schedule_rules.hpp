@@ -86,6 +86,22 @@ namespace attendance
 	// store refuses a window, never on instants.
 	bool all_inside_meetings(const extra_credit& w, const std::vector<meeting>& meetings);
 
+	// A row of the Dates tab: a meeting (meetings[index]) or a window
+	// (windows[index]) of the lists given to dates_order.
+	struct dates_row
+	{
+		bool        window = false;
+		std::size_t index  = 0;
+
+		friend bool operator==(const dates_row&, const dates_row&) = default;
+	};
+
+	// The Dates tab's one order of meetings and windows: by day, then start;
+	// at one minute a meeting before a window, then by id. The tab draws its
+	// rows in it and the focus after a remove follows it.
+	std::vector<dates_row> dates_order(const std::vector<meeting>&      meetings,
+	                                   const std::vector<extra_credit>& windows);
+
 	// bad_times when a time is outside 0..1439 or end <= start.
 	std::optional<schedule_error> meeting_refusal(const meeting& m);
 

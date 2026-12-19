@@ -7,7 +7,6 @@
 #include <Wt/Dbo/backend/Sqlite3.h>
 #include <Wt/WDateTime.h>
 
-#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -267,9 +266,8 @@ TEST_CASE("two members who choose the same password get different salts and hash
 	// pads to the same value every time: identical passwords stored
 	// identical hashes. Read back through a second session, because user_db
 	// never hands a hash out.
-	const auto db_path =
-	  std::filesystem::temp_directory_path() / ("ntr-test-user-db-salt-" + std::to_string(::getpid()) + ".sqlite3");
-	std::filesystem::remove(db_path);
+	auto db_path = test_support::unique_temp_path("ntr-test-user-db-salt");
+	db_path += ".sqlite3";
 	{
 		auth::user_db db{db_path.string()};
 		for(const auto* name: {"alice", "bob"})
@@ -469,7 +467,9 @@ namespace
 	// when something else on the host goes wrong.
 	std::filesystem::path unique_temp_db_path(const std::string& stem)
 	{
-		return std::filesystem::temp_directory_path() / (stem + "-" + std::to_string(::getpid()) + ".sqlite3");
+		auto path = test_support::unique_temp_path(stem);
+		path += ".sqlite3";
+		return path;
 	}
 
 	// Removes its path on construction (in case a previous run of this
@@ -638,9 +638,8 @@ TEST_CASE("display preferences default to browser and 12-hour, and round-trip")
 
 TEST_CASE("an unknown stored date order reads as the browser's")
 {
-	const auto path =
-	  std::filesystem::temp_directory_path() / ("user-db-prefs-" + std::to_string(::getpid()) + ".sqlite3");
-	std::filesystem::remove(path);
+	auto path = test_support::unique_temp_path("user-db-prefs");
+	path += ".sqlite3";
 	long long id = 0;
 	{
 		auth::user_db db{path.string()};

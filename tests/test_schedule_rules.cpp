@@ -339,3 +339,25 @@ TEST_CASE("schedule rules: the extra-credit refusals have their sentences", "[sc
 	CHECK(schedule_refusal(schedule_error::window_gone) == "That extra-credit window no longer exists.");
 	CHECK(attendance::extra_credit_max == 1000);
 }
+
+TEST_CASE("schedule rules: the Dates tab's order of meetings and windows", "[schedule_rules]")
+{
+	using attendance::dates_row;
+	using attendance::extra_credit;
+	// Each list out of order; a meeting and two windows start at the same
+	// minute on 4 January.
+	const std::vector<meeting>      meetings{meeting_on(2027y / January / 20, 15h, 18h, 2),
+                                      meeting_on(2027y / January / 4, 15h, 18h, 1)};
+	const std::vector<extra_credit> windows{
+	  extra_credit{.id = 9, .day = 2027y / January / 4, .start = 15h, .end = 16h},
+	  extra_credit{.id = 7, .day = 2027y / January / 4, .start = 15h, .end = 17h},
+	  extra_credit{.id = 5, .day = 2027y / January / 4, .start = 9h, .end = 10h},
+	  extra_credit{.id = 3, .day = 2027y / January / 21, .start = 9h, .end = 10h}};
+	// By day, then start; at one minute the meeting first, then the windows
+	// by id.
+	const std::vector<dates_row> expected{{.window = true, .index = 2},  {.window = false, .index = 1},
+	                                      {.window = true, .index = 1},  {.window = true, .index = 0},
+	                                      {.window = false, .index = 0}, {.window = true, .index = 3}};
+	CHECK(attendance::dates_order(meetings, windows) == expected);
+	CHECK(attendance::dates_order({}, {}).empty());
+}

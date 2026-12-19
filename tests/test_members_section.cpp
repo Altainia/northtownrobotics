@@ -12,7 +12,6 @@
 #include <Wt/WText.h>
 #include <Wt/WWidget.h>
 
-#include <unistd.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
@@ -42,6 +41,7 @@
 #include "widgets/members_section.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/name_form.hpp"
+#include "temp_path.hpp"
 
 namespace
 {
@@ -2661,8 +2661,8 @@ TEST_CASE("saving an address sends a link naming the site, and never claims the 
 	cfg.smtp_port    = 1; // nothing listens; send_now only has to enqueue
 	cfg.from_address = "site@example.org";
 
-	const auto db_path = std::filesystem::temp_directory_path() /
-	                     ("ntr-test-members-section-mail-" + std::to_string(::getpid()) + ".sqlite3");
+	const auto db_path =
+	  std::filesystem::path{test_support::unique_temp_path("ntr-test-members-section-mail").string() + ".sqlite3"};
 	std::filesystem::remove(db_path);
 	mail::service mail_service{cfg, db_path.string(), "https://northtownrobotics.com"};
 
@@ -2878,8 +2878,8 @@ TEST_CASE("a reset for a confirmed account enqueues a message to the confirmed a
 	tasks::task_db        tasks_store{":memory:"};
 
 	mail::config cfg     = configured_unreachable_mail_cfg();
-	const auto   db_path = std::filesystem::temp_directory_path() /
-	                     ("ntr-test-members-section-reset-sent-" + std::to_string(::getpid()) + ".sqlite3");
+	const auto   db_path = std::filesystem::path{
+    test_support::unique_temp_path("ntr-test-members-section-reset-sent").string() + ".sqlite3"};
 	std::filesystem::remove(db_path);
 	mail::service mail_service{cfg, db_path.string(), "https://northtownrobotics.com"};
 
@@ -2920,8 +2920,8 @@ TEST_CASE("a reset for an unknown username enqueues nothing")
 	tasks::task_db        tasks_store{":memory:"};
 
 	mail::config cfg     = configured_unreachable_mail_cfg();
-	const auto   db_path = std::filesystem::temp_directory_path() /
-	                     ("ntr-test-members-section-reset-unknown-" + std::to_string(::getpid()) + ".sqlite3");
+	const auto   db_path = std::filesystem::path{
+    test_support::unique_temp_path("ntr-test-members-section-reset-unknown").string() + ".sqlite3"};
 	std::filesystem::remove(db_path);
 	mail::service mail_service{cfg, db_path.string(), "https://northtownrobotics.com"};
 
@@ -2969,8 +2969,8 @@ TEST_CASE("requesting a reset spends the reset budget, not the sign-in budget")
 		tasks::task_db        tasks_store{":memory:"};
 
 		mail::config cfg     = configured_unreachable_mail_cfg();
-		const auto   db_path = std::filesystem::temp_directory_path() /
-		                     ("ntr-test-members-section-reset-budget-" + std::to_string(::getpid()) + ".sqlite3");
+		const auto   db_path = std::filesystem::path{
+      test_support::unique_temp_path("ntr-test-members-section-reset-budget").string() + ".sqlite3"};
 		std::filesystem::remove(db_path);
 		mail::service mail_service{cfg, db_path.string(), "https://northtownrobotics.com"};
 
@@ -3193,8 +3193,8 @@ TEST_CASE("the per-IP cap binds across different usernames")
 	tasks::task_db        tasks_store{":memory:"};
 
 	mail::config cfg     = configured_unreachable_mail_cfg();
-	const auto   db_path = std::filesystem::temp_directory_path() /
-	                     ("ntr-test-members-section-reset-ip-cap-" + std::to_string(::getpid()) + ".sqlite3");
+	const auto   db_path = std::filesystem::path{
+    test_support::unique_temp_path("ntr-test-members-section-reset-ip-cap").string() + ".sqlite3"};
 	std::filesystem::remove(db_path);
 	mail::service mail_service{cfg, db_path.string(), "https://northtownrobotics.com"};
 
@@ -3250,8 +3250,8 @@ TEST_CASE("a reset request with nothing typed spends no budget at all")
 	tasks::task_db        tasks_store{":memory:"};
 
 	mail::config cfg     = configured_unreachable_mail_cfg();
-	const auto   db_path = std::filesystem::temp_directory_path() /
-	                     ("ntr-test-members-section-reset-blank-" + std::to_string(::getpid()) + ".sqlite3");
+	const auto   db_path = std::filesystem::path{
+    test_support::unique_temp_path("ntr-test-members-section-reset-blank").string() + ".sqlite3"};
 	std::filesystem::remove(db_path);
 	mail::service mail_service{cfg, db_path.string(), "https://northtownrobotics.com"};
 
@@ -3328,8 +3328,8 @@ TEST_CASE("a per-IP refusal answers immediately; a per-username refusal does not
 		tasks::task_db        tasks_store{":memory:"};
 
 		mail::config cfg     = configured_unreachable_mail_cfg();
-		const auto   db_path = std::filesystem::temp_directory_path() /
-		                     ("ntr-test-members-section-reset-split-ip-" + std::to_string(::getpid()) + ".sqlite3");
+		const auto   db_path = std::filesystem::path{
+      test_support::unique_temp_path("ntr-test-members-section-reset-split-ip").string() + ".sqlite3"};
 		std::filesystem::remove(db_path);
 		mail::service mail_service{cfg, db_path.string(), "https://northtownrobotics.com"};
 

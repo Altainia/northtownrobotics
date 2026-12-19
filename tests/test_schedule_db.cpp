@@ -310,6 +310,30 @@ TEST_CASE("schedules: extra-credit windows", "[schedule_db]")
 	CHECK(f.rows("select count(*) from attendance_extra_credit where schedule_id = " + std::to_string(s)) == 0);
 }
 
+TEST_CASE("schedules: a window's update and remove on a missing schedule, and into the spring gap",
+          "[schedule_db]")
+{
+	fixture    f{"schedules-extra-credit-missing"};
+	const auto s = *f.schedules.create("Build season", "80");
+	const auto w =
+	  *f.schedules.add_extra_credit(s, attendance::extra_credit{.day = ymd(2027, 3, 13), .start = 9h, .end = 10h});
+	// No such schedule: not_found, before the window is looked for.
+	CHECK(f.schedules
+	        .update_extra_credit(s + 100,
+	                             attendance::extra_credit{.id = w, .day = ymd(2027, 3, 13), .start = 9h, .end = 11h})
+	        .error() == schedule_error::not_found);
+	CHECK(f.schedules.remove_extra_credit(s + 100, w).error() == schedule_error::not_found);
+	// 2027-03-14 in Chicago: 2:10 to 2:40 does not happen.
+	CHECK(f.schedules
+	        .update_extra_credit(
+	          s, attendance::extra_credit{.id = w, .day = ymd(2027, 3, 14), .start = 2h + 10min, .end = 2h + 40min})
+	        .error() == schedule_error::window_bad_times);
+	// Nothing was written.
+	REQUIRE(f.schedules.extra_credit_of(s).size() == 1);
+	CHECK(f.schedules.extra_credit_of(s).front() ==
+	      attendance::extra_credit{.id = w, .day = ymd(2027, 3, 13), .start = 9h, .end = 10h});
+}
+
 TEST_CASE("schedules: at most 1,000 extra-credit windows", "[schedule_db]")
 {
 	fixture                  f{"schedules-extra-credit-max"};

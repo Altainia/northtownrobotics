@@ -465,9 +465,13 @@ namespace attendance
 		}
 		else
 		{
+			// Before any meeting has ended, extra credit already banked is
+			// said in hours: there is no scheduled time to take a share of.
 			const auto so_far = so_far_percent(f);
-			headline = (so_far.has_value() ? percent(*so_far) + " of scheduled time so far" : "No meetings yet") +
-			           std::string{" · "} +
+			const auto lead   = so_far.has_value() ? percent(*so_far) + " of scheduled time so far"
+			                    : f.extra_credited.count() > 0 ? format_hours(f.extra_credited) + " of extra credit so far"
+			                                                   : std::string{"No meetings yet"};
+			headline          = lead + " · " +
 			           (coach ? "needs " + percent(threshold) + " by " + by : percent(threshold) + " needed by " + by);
 		}
 		ui::add_paragraph(summary, headline, "lettering-headline")->setId(prefix + "-headline");

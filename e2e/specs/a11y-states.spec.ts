@@ -2179,6 +2179,31 @@ const states: PageState[] = [
     undo: async (page, scheme) => removeLettering(page, 'dates', scheme),
   },
   {
+    // The Dates tab with an extra-credit window today and no meeting: the
+    // window's row is today's (tinted, tagged Today), and no "Today — no
+    // meeting" row is drawn in its place.
+    name: "a schedule's Dates tab with a window today",
+    session: 'admin',
+    lane: 'attendance',
+    reach: async (page, scheme) => {
+      const made = await letteringSchedule(page, 'window-today', scheme, {
+        meetings: false,
+        assign: false,
+        tab: 'dates',
+      });
+      const today = chicagoDay(new Date());
+      await addExtraCredit(page, today, '10:00', '11:00');
+      await gotoSettled(page, `/attendance/schedules/${made.id}/dates`);
+      await openScheduleFold(page, `attendance-meetings-${today.slice(0, 7)}-fold`);
+      await expect(page.locator('#attendance-meetings-today')).toHaveCount(0);
+    },
+    present: [
+      '#attendance-meetings tr[id^="attendance-extra-"].attendance-meeting-today .attendance-today-tag',
+      '#attendance-meetings tr[id^="attendance-extra-"].attendance-meeting-today .attendance-extra-tag',
+    ],
+    undo: async (page, scheme) => removeLettering(page, 'window-today', scheme),
+  },
+  {
     // A past month on the Dates tab, drawn closed and opened by its summary:
     // its count beside the month and its meetings' table.
     name: "a schedule's past month opened",
