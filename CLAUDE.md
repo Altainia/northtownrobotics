@@ -1182,8 +1182,9 @@ the meetings') and `window_gone`; a schedule's delete takes its windows. The rea
 meetings **and** windows (`days_spanned`), so a window before the first meeting or after the last still counts. On the Dates
 tab, "Add extra credit…" (`#attendance-extra-new-open`, the schedule's popup, or `/attendance/schedules/<id>/extra/new`
 without scripts) and each window a row in its month (`attendance-extra-<eid>`, an "Extra credit" tag, Edit and Remove,
-`/extra/<eid>` without scripts, "Inside a meeting: adds nothing" when meetings now cover it); a month's count names both
-kinds. The card and the student's fold list ended windows with the time earned (no percentage), "Includes … of extra
+`/extra/<eid>` without scripts, "Inside a meeting: adds nothing" when meetings now cover it, and the Today tint and tag when dated today, so "Today — no
+meeting" is drawn only with neither; rows and the focus after a remove follow one order, `dates_order`); a month's count
+names both kinds, and a card with extra credit before any meeting has ended heads with "<hours> of extra credit so far". The card and the student's fold list ended windows with the time earned (no percentage), "Includes … of extra
 credit." and the legend's "Includes extra credit"; Correct… on a window's row opens the day's correction
 (`lettering-<sid>-correct-extra-<eid>`).
 
