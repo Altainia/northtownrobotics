@@ -133,7 +133,10 @@ async function makeSource(page: Page, title: string): Promise<string> {
   expect(cid, 'no id on the Packing checklist').toBeTruthy();
   await page.locator(`#checklist-${cid}-new`).fill('Tape\nGloves');
   await clickSettled(page, `#checklist-${cid}-add`);
-  await expect(page.locator(`#checklist-${cid}-items > li`)).toHaveCount(2);
+  // Added items wait for Save changes (checklist polish, decision 1).
+  await expect(page.locator(`#checklist-${cid}-items > li.checklist-item-pending-row`)).toHaveCount(2);
+  await clickSettled(page, '#save-task');
+  await expect(page.locator(`#checklist-${cid}-items > li[data-checklist-item]`)).toHaveCount(2);
   await page.locator(`#checklist-${cid}-items > li`, { hasText: 'Tape' }).locator('input[type="checkbox"]').check();
   await expect(page.locator(`#checklist-${cid}-count`)).toHaveText('1 of 2');
   return id!;

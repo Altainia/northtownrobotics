@@ -4230,6 +4230,27 @@ const states: PageState[] = [
     present: ['[data-checklist-edit]', '[id^="checklist-item-"][id$="-save"]', '[id^="checklist-item-"][id$="-cancel"]'],
   },
   {
+    // An item added and not yet saved (checklist polish, decision 1): its
+    // "Not saved" pill and Remove at the end of its checklist, and the save
+    // bar naming it. Nothing is written; the next state's load drops it.
+    name: 'a pending checklist item',
+    session: 'coach',
+    lane: 'tasks',
+    reach: async (page, scheme) => {
+      const cid = await openChecklistTask(page, scheme);
+      await page.locator(`#checklist-${cid}-new`).fill('Spare battery strap');
+      await clickSettled(page, `#checklist-${cid}-add`);
+      await expect(page.locator(`#checklist-${cid}-items > li.checklist-item-pending-row`)).toHaveCount(1);
+      await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: 1 checklist item.');
+    },
+    present: [
+      'li.checklist-item-pending-row',
+      'li.checklist-item-pending-row .checklist-item-pending',
+      '[id^="checklist-pending-"][id$="-remove"]',
+      '#save-task:not([disabled])',
+    ],
+  },
+  {
     name: "Add checklist's name form open",
     session: 'coach',
     lane: 'tasks',
@@ -8952,7 +8973,11 @@ async function checklistTaskPath(page: Page, scheme: Scheme): Promise<string> {
       const cid = await checklistIdOn(maker);
       await maker.locator(`#checklist-${cid}-new`).fill([CHECKLIST_TICKED, CHECKLIST_UNTICKED, CHECKLIST_LONG].join('\n'));
       await clickSettled(maker, `#checklist-${cid}-add`);
-      await expect(maker.locator(`#checklist-${cid}-items > li`)).toHaveCount(3);
+      // Added items wait for Save changes (checklist polish, decision 1).
+      await expect(maker.locator(`#checklist-${cid}-items > li.checklist-item-pending-row`)).toHaveCount(3);
+      await clickSettled(maker, '#save-task');
+      await expectToast(maker, 'Saved.');
+      await expect(maker.locator(`#checklist-${cid}-items > li[data-checklist-item]`)).toHaveCount(3);
       await maker
         .locator(`#checklist-${cid}-items > li`, { hasText: CHECKLIST_TICKED })
         .locator('input[type="checkbox"]')

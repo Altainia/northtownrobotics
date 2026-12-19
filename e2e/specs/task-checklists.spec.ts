@@ -109,10 +109,18 @@ async function addChecklist(page: Page, name: string, scope = ''): Promise<strin
   return cid;
 }
 
-// Items typed into the checklist's add field, one per line, then Add.
+// Items typed into the checklist's add field, one per line, then Add, then
+// the task's Save changes, which writes them (an added item is pending until
+// then: spec 2026-12-19-checklist-polish-design.md, decision 1).
 async function addItems(page: Page, cid: string, lines: string[]) {
+  const stored = page.locator(`#checklist-${cid}-items > li[data-checklist-item]`);
+  const before = await stored.count();
   await page.locator(`#checklist-${cid}-new`).fill(lines.join('\n'));
   await clickSettled(page, `#checklist-${cid}-add`);
+  await expect(page.locator(`#checklist-${cid}-items > li.checklist-item-pending-row`)).toHaveCount(lines.length);
+  await clickSettled(page, '#save-task');
+  await expectToast(page, 'Saved.');
+  await expect(stored).toHaveCount(before + lines.length);
   for (const line of lines) {
     await expect(page.locator(`#checklist-${cid}-items`)).toContainText(line);
   }
@@ -125,30 +133,107 @@ function itemRow(page: Page, cid: string, text: string): Locator {
 test.describe('checklists', () => {
   test.use({ storageState: checklistsCoachStateFile });
 
-  test('a coach adds a checklist and items, Enter keeping the field', async ({ page }) => {
+  test('a coach adds items, Enter keeping the field, and they wait for Save changes', async ({ page }) => {
     const path = await checklistTask(page, uniqueTitle('adds'));
     await gotoSettled(page, path);
     const cid = await addChecklist(page, 'Packing');
+    await expect(page.locator('#save-task')).toBeDisabled();
 
     const field = page.locator(`#checklist-${cid}-new`);
     await field.fill('Tape');
     await field.press('Enter');
-    await expect(itemRow(page, cid, 'Tape')).toBeVisible();
+    await expectToast(page, 'Added. Save changes to keep it.');
+    // Pending: shown at the end, "Not saved", with Remove and no box.
+    const pending = page.locator(`#checklist-${cid}-items > li.checklist-item-pending-row`, { hasText: 'Tape' });
+    await expect(pending).toBeVisible();
+    await expect(pending.locator('.checklist-item-pending')).toHaveText('Not saved');
+    await expect(pending.locator('input[type="checkbox"]')).toHaveCount(0);
+    await expect(pending.locator('[id$="-remove"]')).toBeVisible();
     await expect(field).toBeFocused();
     await expect(field).toHaveValue('');
-    await expect(page.locator(`#checklist-${cid}-count`)).toHaveText('0 of 1');
+    await expect(page.locator(`#checklist-${cid}-count`)).toHaveText('0 of 0');
+    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: 1 checklist item.');
+    await expect(page.locator('#save-task')).toBeEnabled();
     await expect(page.locator('.task-activity')).toContainText('added the checklist Packing');
+
+    // Save changes writes it: a stored row, the bar clean.
+    await clickSettled(page, '#save-task');
+    await expectToast(page, 'Saved.');
+    await expect(page.locator(`#checklist-${cid}-items > li[data-checklist-item]`, { hasText: 'Tape' })).toBeVisible();
+    await expect(page.locator(`#checklist-${cid}-items > li.checklist-item-pending-row`)).toHaveCount(0);
+    await expect(page.locator(`#checklist-${cid}-count`)).toHaveText('0 of 1');
+    await expect(page.locator('#task-unsaved')).toHaveText('No unsaved changes.');
+    await gotoSettled(page, path);
+    await expect(itemRow(page, cid, 'Tape')).toBeVisible();
   });
 
-  test('pasting three lines adds three items', async ({ page }) => {
+  test('pasting three lines adds three pending items, and Revert changes discards them', async ({ page }) => {
     const path = await checklistTask(page, uniqueTitle('paste'));
     await gotoSettled(page, path);
     const cid = await addChecklist(page, 'Spares');
     await page.locator(`#checklist-${cid}-new`).fill('a\nb\nc');
     await clickSettled(page, `#checklist-${cid}-add`);
-    await expectToast(page, 'Added 3 items.');
-    await expect(page.locator(`#checklist-${cid}-items > li`)).toHaveCount(3);
+    await expectToast(page, 'Added 3 items. Save changes to keep them.');
+    await expect(page.locator(`#checklist-${cid}-items > li.checklist-item-pending-row`)).toHaveCount(3);
     await expect(page.locator(`#checklist-${cid}-new`)).toHaveValue('');
+    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: 3 checklist items.');
+
+    // Leaving asks first.
+    await page.locator('.task-breadcrumb a').first().click();
+    await expect(page.locator('#leave-dialog')).toBeVisible();
+    await clickSettled(page, '#leave-keep');
+    await expect(page.locator('#leave-dialog')).toBeHidden();
+
+    await clickSettled(page, '#task-revert');
+    await expect(page.locator('#task-confirm')).toContainText('Revert your changes to 3 checklist items?');
+    await clickSettled(page, '#task-revert-action');
+    await expectToast(page, 'Your changes were reverted.');
+    await expect(page.locator(`#checklist-${cid}-items > li`)).toHaveCount(0);
+    await expect(page.locator('#task-unsaved')).toHaveText('No unsaved changes.');
+    await expect(page.locator('#save-task')).toBeDisabled();
+    await gotoSettled(page, path);
+    await expect(page.locator(`#checklist-${cid}-items > li`)).toHaveCount(0);
+  });
+
+  test('in the quick look a pending item asks before closing, and Save changes writes it', async ({ page }) => {
+    const title = uniqueTitle('quick pending');
+    const path = await checklistTask(page, title);
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Kit');
+
+    await gotoSettled(page, '/tasks');
+    await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('a.card-title'));
+    const dialog = page.locator('#board-dialog');
+    await expect(dialog.locator('.task-editor')).toBeVisible();
+    await waitForDomQuiet(page);
+    const field = dialog.locator(`#checklist-${cid}-new`);
+    await field.fill('Goggles');
+    await field.press('Enter');
+    await expectToast(page, 'Added. Save changes to keep it.');
+    await expect(dialog.locator('li.checklist-item-pending-row', { hasText: 'Goggles' })).toBeVisible();
+    await expect(dialog.locator('#task-unsaved')).toHaveText('Unsaved changes: 1 checklist item.');
+    await waitForDomQuiet(page);
+
+    // Closing asks; Keep editing keeps it.
+    await clickSettled(page, '#board-dialog-close');
+    await expect(page.locator('#board-dialog-confirm')).toBeVisible();
+    await clickSettled(page, '#board-dialog-keep');
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+    await expect(dialog).toBeVisible();
+
+    await clickSettled(page, dialog.locator('#save-task'));
+    await expectToast(page, 'Saved.');
+    await expect(dialog.locator(`#checklist-${cid}-items > li[data-checklist-item]`, { hasText: 'Goggles' })).toBeVisible();
+    await expect(dialog.locator('li.checklist-item-pending-row')).toHaveCount(0);
+    await expect(dialog.locator('#task-unsaved')).toHaveText('No unsaved changes.');
+    await waitForDomQuiet(page);
+
+    // Nothing left to ask about: the popup closes at once.
+    await clickSettled(page, '#board-dialog-close');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+    await gotoSettled(page, path);
+    await expect(itemRow(page, cid, 'Goggles')).toBeVisible();
   });
 
   test('ticking shows who and when, and the page has no unsaved changes', async ({ page }) => {
@@ -380,10 +465,15 @@ test.describe('checklists', () => {
       await expect(plain.locator(`#checklist-${cid}-more`)).toHaveCount(0);
       await expect(plain.locator(`#checklist-${cid}-rename`)).toBeVisible();
 
-      // Two lines, two items: Enter is a newline here.
+      // Two lines, two pending items: Enter is a newline here. Save changes
+      // writes them.
       await plain.locator(`#checklist-${cid}-new`).fill('One\nTwo');
       await plain.locator(`#checklist-${cid}-add`).click();
-      await expect(plain.locator(`#checklist-${cid}-items > li`)).toHaveCount(2);
+      await expect(plain.locator(`#checklist-${cid}-items > li.checklist-item-pending-row`)).toHaveCount(2);
+      await expect(plain.locator(`#checklist-${cid}-count`)).toHaveText('0 of 0');
+      await plain.locator('#save-task').click();
+      await expect(plain.locator(`#checklist-${cid}-items > li[data-checklist-item]`)).toHaveCount(2);
+      await expect(plain.locator(`#checklist-${cid}-items > li.checklist-item-pending-row`)).toHaveCount(0);
       await expect(plain.locator(`#checklist-${cid}-count`)).toHaveText('0 of 2');
 
       // Another tab ticks Two.
@@ -725,11 +815,14 @@ test.describe('checklists', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator(`#checklist-${second}-menu`)).toBeHidden();
 
-    // Its Add adds.
+    // Its Add adds, written by Save changes.
     await page.locator(`#checklist-${second}-new`).fill('Five');
     await clickSettled(page, `#checklist-${second}-add`);
-    await expectToast(page, 'Added.');
+    await expectToast(page, 'Added. Save changes to keep it.');
     await expect.poll(order).toEqual(['One', 'Three', 'Two', 'Four', 'Five']);
+    await clickSettled(page, '#save-task');
+    await expectToast(page, 'Saved.');
+    await expect(page.locator(`#checklist-${second}-items > li[data-checklist-item]`)).toHaveCount(5);
 
     // The moved row's Move up moves it.
     await clickSettled(page, `#checklist-item-${three}-up`);

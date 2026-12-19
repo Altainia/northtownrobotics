@@ -111,7 +111,10 @@ async function makeTask(
     expect(cid, 'no id on the Kit checklist').toBeTruthy();
     await page.locator(`#checklist-${cid}-new`).fill(more.item);
     await clickSettled(page, `#checklist-${cid}-add`);
-    await expect(page.locator(`#checklist-${cid}-items > li`)).toHaveCount(1);
+    // Added items wait for Save changes (checklist polish, decision 1).
+    await expect(page.locator(`#checklist-${cid}-items > li.checklist-item-pending-row`)).toHaveCount(1);
+    await clickSettled(page, '#save-task');
+    await expect(page.locator(`#checklist-${cid}-items > li[data-checklist-item]`)).toHaveCount(1);
   }
   return id!;
 }
