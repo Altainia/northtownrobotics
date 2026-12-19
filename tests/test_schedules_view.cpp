@@ -2257,6 +2257,87 @@ TEST_CASE("a window is a row in its month, tagged, and counted in the summary an
 	      "Needs 80% of scheduled time · Jan 4, 2027 to Feb 3, 2027 · 2 meetings, 2 extra-credit windows");
 }
 
+namespace
+{
+	// The <tr> with this id, as rendered.
+	std::string row_with_id(const std::string& html, const std::string& row_id)
+	{
+		const auto at = html.find(R"(<tr id=")" + row_id + '"');
+		REQUIRE(at != std::string::npos);
+		return html.substr(at, html.find("</tr>", at) - at);
+	}
+} // namespace
+
+TEST_CASE("a window today takes today's place, with no Today — no meeting row", "[schedules_view][extra]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	f.r.now       = local(2026y / December / 18, 12h);
+	const auto id = *f.schedules.create("Build season", "80");
+	meetings_on(f, id, 2026y / December, {17, 21});
+	const auto w = *f.schedules.add_extra_credit(
+	  id, attendance::extra_credit{.day = 2026y / December / 18, .start = 15h, .end = 17h});
+	auto widget = f.open(attendance::schedule_dates_path(id));
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK(html.find(R"(id="attendance-meetings-today")") == std::string::npos);
+	const auto row = row_with_id(html, "attendance-extra-" + std::to_string(w));
+	CHECK(row.find("attendance-meeting-today") != std::string::npos);
+	CHECK(cells_of(row)[0].rfind("Today, Fri, Dec 18 · 3:00 pm – 5:00 pm", 0) == 0);
+	// Only that row is today's.
+	for(const auto& m: f.schedules.meetings_of(id))
+	{
+		CHECK(row_with_id(html, "attendance-meeting-" + std::to_string(m.id)).find("attendance-meeting-today") ==
+		      std::string::npos);
+	}
+}
+
+TEST_CASE("a meeting and a window today are both today's", "[schedules_view][extra]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	f.r.now       = local(2026y / December / 18, 12h);
+	const auto id = *f.schedules.create("Build season", "80");
+	const auto m =
+	  *f.schedules.add_meeting(id, attendance::meeting{.day = 2026y / December / 18, .start = 15h, .end = 18h});
+	const auto w = *f.schedules.add_extra_credit(
+	  id, attendance::extra_credit{.day = 2026y / December / 18, .start = 9h, .end = 10h});
+	auto widget = f.open(attendance::schedule_dates_path(id));
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK(html.find(R"(id="attendance-meetings-today")") == std::string::npos);
+	for(const auto& row_id: {"attendance-meeting-" + std::to_string(m), "attendance-extra-" + std::to_string(w)})
+	{
+		INFO(row_id);
+		const auto row = row_with_id(html, row_id);
+		CHECK(row.find("attendance-meeting-today") != std::string::npos);
+		CHECK(cells_of(row)[0].rfind("Today, Fri, Dec 18", 0) == 0);
+	}
+}
+
+TEST_CASE("with neither a meeting nor a window today, the Today — no meeting row stays", "[schedules_view][extra]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	schedules_fixture          f;
+	f.r.now       = local(2026y / December / 18, 12h);
+	const auto id = *f.schedules.create("Build season", "80");
+	meetings_on(f, id, 2026y / December, {17});
+	const auto w = *f.schedules.add_extra_credit(
+	  id, attendance::extra_credit{.day = 2026y / December / 21, .start = 15h, .end = 17h});
+	auto widget = f.open(attendance::schedule_dates_path(id));
+	REQUIRE(widget != nullptr);
+	const auto html  = render(*widget);
+	const auto none  = html.find(R"(id="attendance-meetings-today")");
+	const auto after = html.find(R"(<tr id="attendance-extra-)" + std::to_string(w) + '"');
+	REQUIRE(none != std::string::npos);
+	CHECK(none < after);
+	CHECK(row_with_id(html, "attendance-extra-" + std::to_string(w)).find("attendance-meeting-today") ==
+	      std::string::npos);
+}
+
 TEST_CASE("a window a later meeting covers says it adds nothing", "[schedules_view][extra]")
 {
 	Wt::Test::WTestEnvironment environment;

@@ -999,10 +999,12 @@ namespace attendance
 		auto* const    rows   = ui::add_scrolling_table(fold, "Meetings in " + name, {"Meeting", "Length", "Actions"},
 		                                                "admin-table attendance-meetings-table");
 		const meeting* asking = nullptr;
-		// Goal 6: with no meeting today, a row says so in today's place.
+		// Goal 6: with no meeting today, a row says so in today's place; a
+		// window today takes that place instead, drawn as today's.
 		const bool today_here = ym == today.year() / today.month();
-		bool       today_said =
-		  !today_here || std::ranges::any_of(month, [today](const meeting& m) { return m.day == today; });
+		bool       today_said = !today_here ||
+		                  std::ranges::any_of(month, [today](const meeting& m) { return m.day == today; }) ||
+		                  std::ranges::any_of(windows, [today](const extra_credit& w) { return w.day == today; });
 		const auto say_today = [&rows, &today_said] {
 			auto* const tr = add_row(rows);
 			tr->setId("attendance-meetings-today");
