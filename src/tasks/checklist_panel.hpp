@@ -36,7 +36,7 @@ namespace tasks
 		display::date_format          formats{};
 		const std::chrono::time_zone* zone{nullptr};
 		int                           heading_level{2}; // the "Checklists" section's; each checklist one below
-		bool                          in_popup{false};  // the quick look: no drag (Task 6)
+		bool                          in_popup{false};  // the quick look (drawn as on the page)
 		ui::confirm_popup*            confirm{nullptr}; // the screen's (Task 4)
 		std::function<void()>         history_changed;  // a checklist added, renamed or deleted (Task 4)
 	};

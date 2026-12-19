@@ -102,27 +102,24 @@ namespace tasks
 		m_heading = heading;
 		m_menu_outside.pressed().connect([this] { close_menu(); });
 		m_status.attach(this, "task-checklists-summary");
-		if(!m_deps.in_popup)
-		{
-			// What a grip does, named by each grip's aria-describedby: with
-			// scripts only, as the grips are. Never in the quick look, where
-			// drag_gesture.js lifts nothing inside the open <dialog>. Built
-			// whether or not the viewer may edit now, so grips drawn by a later
-			// redraw always have a bridge; every drop is re-checked.
-			addNew<ui::scripted_slot>(
-			  [](Wt::WContainerWidget* slot) {
-				  ui::add_paragraph(slot,
-				                    "Drag to move it within its checklist, or press Space or Enter, then the arrow keys.",
-				                    "visually-hidden")
-				    ->setId("checklist-grip-help");
-			  },
-			  [](Wt::WContainerWidget*) {});
-			// Outside m_list, which every redraw replaces: built once.
-			addNew<checklist_drop_bridge>()->dropped().connect(
-			  this, [this](const std::string& checklist, const std::string& item, int index, const std::string& build) {
-				  drop_item(checklist, item, index, build);
-			  });
-		}
+		// What a grip does, named by each grip's aria-describedby: with scripts
+		// only, as the grips are, on the task page and in the quick look
+		// (checklist.js is drag_gesture.js's one inDialog configuration). Built
+		// whether or not the viewer may edit now, so grips drawn by a later
+		// redraw always have a bridge; every drop is re-checked.
+		addNew<ui::scripted_slot>(
+		  [](Wt::WContainerWidget* slot) {
+			  ui::add_paragraph(slot,
+			                    "Drag to move it within its checklist, or press Space or Enter, then the arrow keys.",
+			                    "visually-hidden")
+			    ->setId("checklist-grip-help");
+		  },
+		  [](Wt::WContainerWidget*) {});
+		// Outside m_list, which every redraw replaces: built once.
+		addNew<checklist_drop_bridge>()->dropped().connect(
+		  this, [this](const std::string& checklist, const std::string& item, int index, const std::string& build) {
+			  drop_item(checklist, item, index, build);
+		  });
 		draw_list();
 	}
 
@@ -416,10 +413,10 @@ namespace tasks
 	void checklist_panel::draw_item_words(row& r, const checklist_item_entry& item, std::size_t index,
 	                                      std::size_t count)
 	{
-		if(m_editable && !m_deps.in_popup && count >= 2)
+		if(m_editable && count >= 2)
 		{
-			// The grip, first: with scripts only (drag_gesture.js), never in
-			// the quick look, and only where there is somewhere to go.
+			// The grip, first: with scripts only (drag_gesture.js), and only
+			// where there is somewhere to go.
 			const auto grip_id = item_id_of(item.id, "-grip");
 			const auto text    = item.text;
 			r.li
@@ -498,33 +495,38 @@ namespace tasks
 		                                 item_id_of(item.id, "-delete"), ui::button_size::small);
 		ui::set_button_label(del, "Delete", item.text);
 		del->clicked().connect([this, item_id] { delete_item(item_id); });
-		// Move up and Move down keep their places: a row without one holds an
-		// empty slot of its size, so every row's buttons line up.
-		const auto empty_slot = [actions] {
-			auto* const slot = actions->addNew<Wt::WContainerWidget>();
-			slot->setStyleClass("checklist-move-slot");
-			slot->setAttributeValue("aria-hidden", "true");
+		// Move up over Move down, a stack of two small icon buttons at the
+		// right, drawn as a team document's are on /admin/documents
+		// (.checklist-move-stack shares .documents-move-stack's rules). A row
+		// without one (first, last) holds an empty gap of its size, so every
+		// row's buttons line up.
+		auto* const stack = actions->addNew<Wt::WContainerWidget>();
+		stack->setStyleClass("checklist-move-stack");
+		const auto empty_gap = [stack] {
+			auto* const gap = stack->addNew<Wt::WContainerWidget>();
+			gap->setStyleClass("checklist-move-gap");
+			gap->setAttributeValue("aria-hidden", "true");
 		};
-		if(index == 0)
-		{
-			empty_slot();
-		}
 		if(index > 0)
 		{
-			auto* const up = ui::add_icon_button(actions, ui::icon::chevron_up, "Move " + item.text + " up", "Move up");
+			auto* const up = ui::add_icon_button(stack, ui::icon::chevron_up, "Move " + item.text + " up", "Move up");
 			up->setId(item_id_of(item.id, "-up"));
 			up->clicked().connect([this, item_id] { move_item(item_id, -1); });
+		}
+		else
+		{
+			empty_gap();
 		}
 		if(index + 1 < count)
 		{
 			auto* const down =
-			  ui::add_icon_button(actions, ui::icon::chevron_down, "Move " + item.text + " down", "Move down");
+			  ui::add_icon_button(stack, ui::icon::chevron_down, "Move " + item.text + " down", "Move down");
 			down->setId(item_id_of(item.id, "-down"));
 			down->clicked().connect([this, item_id] { move_item(item_id, +1); });
 		}
 		else
 		{
-			empty_slot();
+			empty_gap();
 		}
 	}
 
@@ -1061,7 +1063,7 @@ namespace tasks
 		const auto checklist_id = id_of_text(checklist_text);
 		const auto item_id      = id_of_text(item_text);
 		const auto drawn        = list_order::parse_list_stamp(build);
-		if(!checklist_id || !item_id || !drawn || index < 0 || m_deps.in_popup)
+		if(!checklist_id || !item_id || !drawn || index < 0)
 		{
 			return;
 		}

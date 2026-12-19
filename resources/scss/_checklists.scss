@@ -224,11 +224,12 @@ html.checklist-drag-active * {
   gap: v.$space-xs;
 }
 
-// The place of a Move up or Move down the row does not have (first, last), so
-// the buttons of every row line up: an icon button's 44px.
-.checklist-move-slot {
-  width: 44px;
-  height: 44px;
+// Move up over Move down (.checklist-move-stack, drawn as a team document's
+// are: _documents.scss). The place of one the row does not have (first,
+// last) is a gap of a stacked button's size, so every row's stack lines up.
+.checklist-move-gap {
+  width: 32px;
+  height: 24px;
 }
 
 // An item being edited: its field, then Cancel and Save.

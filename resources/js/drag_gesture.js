@@ -9,8 +9,9 @@
 // moves more than DRAG_THRESHOLD pixels lifts it, and so does a touch held
 // HOLD_MS without moving more than TOUCH_SLOP pixels (moving sooner is a
 // scroll). The lifted item is outlined where it was (.is-drag-origin), a copy
-// follows the pointer (body > .<name>-drag-copy, aria-hidden and inert), and an
-// orange bar (body > .<name>-drop-bar) stands where it will land, while
+// follows the pointer (body > .<name>-drag-copy, aria-hidden and inert, or in
+// the popup holding the press for an inDialog kind, below), and an orange bar
+// (body > .<name>-drop-bar, likewise) stands where it will land, while
 // html.<name>-drag-active is set. Letting go where the bar is shown hands the
 // kind's `drop` the 0-based place the item takes, counted with it taken out;
 // letting go anywhere else (outside its own list, or where nothing would
@@ -67,6 +68,16 @@
 //   live region (body > #drag-status, made by this script):
 //   label(origin),         the item's name, for those sentences;
 //   listLabel(list),       a list's name, for those sentences.
+//
+//   and, for a kind whose lists may stand in a modal popup (inDialog: true;
+//   checklist.js, in the task quick look): a press inside an open <dialog>
+//   lifts it, which every other kind refuses (its copy and bar would be drawn
+//   in document.body, under the modal top layer, and the page there is
+//   inert). The copy, the bar and the live region are then drawn inside the
+//   innermost open <dialog> holding the press, as mention_suggest.js draws
+//   its list, and the edge scroll scrolls that dialog. Escape during such a
+//   drag cancels the drag alone: it is taken in the document's capture
+//   phase, before dialog.js's own listener on the dialog sees it.
 // }
 (function () {
   if (window.ntrDragGesture) return;
@@ -216,6 +227,13 @@
   // The insertion slot (as slotAt counts, the lifted item in its list) where
   // the bar for keyboard place `index` stands: in the lifted item's own list,
   // past it for a place after it.
+  // Whether `kind` may lift from a press whose innermost open <dialog> is
+  // `dialog` (null for none): outside a popup always, inside one only a kind
+  // marked inDialog.
+  function mayLiftIn(kind, dialog) {
+    return !dialog || kind.inDialog === true;
+  }
+
   function slotOfPlace(own, from, index) {
     return own && index > from ? index + 1 : index;
   }
@@ -296,6 +314,7 @@
     placeAcross: placeAcross,
     keyStep: keyStep,
     slotOfPlace: slotOfPlace,
+    mayLiftIn: mayLiftIn,
     releaseWatch: releaseWatch,
     stripCopy: stripCopy,
     register: function (kind) {
@@ -337,18 +356,25 @@
     return node && node.closest ? node : node && node.parentElement;
   }
 
-  // What a press on `node` may lift: {kind, origin, list}, or null.
+  // What a press on `node` may lift: {kind, origin, list, lists, host}, or
+  // null. `host` is the innermost open <dialog> holding the press (null for
+  // none), where the copy and the bar are drawn.
   function liftable(node) {
     var target = elementOf(node);
     if (!target) return null;
-    if (target.closest('dialog[open]')) return null;
+    var dialog = target.closest('dialog[open]') || null;
     for (var i = 0; i < kinds.length; i += 1) {
       var kind = kinds[i];
-      if (!kind.ready()) continue;
+      if (!mayLiftIn(kind, dialog) || !kind.ready()) continue;
       var found = kind.find(target);
-      if (found) return { kind: kind, origin: found.origin, list: found.list, lists: found.lists };
+      if (found) return { kind: kind, origin: found.origin, list: found.list, lists: found.lists, host: dialog };
     }
     return null;
+  }
+
+  // Where a drag's copy, bar and live region are drawn.
+  function parentFor(host) {
+    return host && host.isConnected ? host : document.body;
   }
 
   // Lifts `press`'s origin ({kind, origin, list}, as liftable found it).
@@ -377,14 +403,14 @@
       copy.classList.add(kind.name + '-drag-copy');
       copy.style.width = box.width + 'px';
       if (kind.copyHeight) copy.style.height = box.height + 'px';
-      document.body.appendChild(copy);
+      parentFor(press.host).appendChild(copy);
     }
 
     var bar = document.createElement('div');
     bar.className = kind.name + '-drop-bar';
     bar.setAttribute('aria-hidden', 'true');
     bar.hidden = true;
-    document.body.appendChild(bar);
+    parentFor(press.host).appendChild(bar);
 
     drag = {
       kind: kind,
@@ -396,6 +422,7 @@
       from: from,
       copy: copy,
       bar: bar,
+      host: press.host || null,
       dx: box ? x - box.left : 0,
       dy: box ? y - box.top : 0,
       liftX: x,
@@ -426,11 +453,22 @@
       cancel();
       return;
     }
-    var step = scrollStep(drag.y, window.innerHeight);
-    if (step) {
-      var before = window.scrollY;
-      window.scrollBy(0, step);
-      if (window.scrollY !== before) moveTo(drag.x, drag.y);
+    if (drag.host) {
+      // In a popup the dialog itself scrolls, not the page under it.
+      var frame = drag.host.getBoundingClientRect();
+      var inner = scrollStep(drag.y - frame.top, frame.height);
+      if (inner) {
+        var was = drag.host.scrollTop;
+        drag.host.scrollTop = was + inner;
+        if (drag.host.scrollTop !== was) moveTo(drag.x, drag.y);
+      }
+    } else {
+      var step = scrollStep(drag.y, window.innerHeight);
+      if (step) {
+        var before = window.scrollY;
+        window.scrollBy(0, step);
+        if (window.scrollY !== before) moveTo(drag.x, drag.y);
+      }
     }
     scrollFrame = window.requestAnimationFrame(autoScroll);
   }
@@ -537,7 +575,7 @@
       current.kind.drop(current.described, current.from, target.index, target.list);
     } else {
       current.origin.classList.remove('is-drag-origin');
-      if (current.keyboard) say(current.kind.label(current.origin) + ' put back.');
+      if (current.keyboard) say(current.kind.label(current.origin) + ' put back.', current.host);
     }
   }
 
@@ -551,18 +589,21 @@
 
   var statusTimer = 0;
 
-  // Says `words` in the polite live region body > #drag-status, made empty
-  // the first time and filled on a later tick (a region that arrives holding
-  // its words is often not read).
-  function say(words) {
+  // Says `words` in the polite live region body > #drag-status (inside
+  // `host`, the popup holding the drag, when there is one: the page under a
+  // modal popup is inert, and not read), made empty the first time and filled
+  // on a later tick (a region that arrives holding its words is often not
+  // read).
+  function say(words, host) {
     var region = document.getElementById('drag-status');
+    var parent = parentFor(host);
     if (!region) {
       region = document.createElement('div');
       region.id = 'drag-status';
       region.className = 'visually-hidden';
       region.setAttribute('aria-live', 'polite');
-      document.body.appendChild(region);
     }
+    if (region.parentNode !== parent) parent.appendChild(region);
     window.clearTimeout(statusTimer);
     region.textContent = '';
     statusTimer = window.setTimeout(function () {
@@ -594,7 +635,7 @@
     showBar(stays ? null : { list: next.list, slot: slotOfPlace(own, drag.from, next.index) });
     var where =
       'Position ' + (next.index + 1) + ' of ' + (counts[next.list] + 1) + ' in ' + drag.kind.listLabel(list) + '.';
-    say(stays ? where + ' Where it was.' : where);
+    say(stays ? where + ' Where it was.' : where, drag.host);
   }
 
   function keyLift(found) {
@@ -602,7 +643,8 @@
     say(
       'Lifted ' +
         found.kind.label(found.origin) +
-        '. Up and Down arrows move it, Enter drops it, Escape puts it back.'
+        '. Up and Down arrows move it, Enter drops it, Escape puts it back.',
+      found.host
     );
   }
 
@@ -641,6 +683,7 @@
         origin: found.origin,
         list: found.list,
         lists: found.lists,
+        host: found.host,
         id: touch.identifier,
         x: touch.clientX,
         y: touch.clientY,
@@ -743,6 +786,7 @@
         origin: found.origin,
         list: found.list,
         lists: found.lists,
+        host: found.host,
         x: event.clientX,
         y: event.clientY,
         pointerId: event.pointerId,

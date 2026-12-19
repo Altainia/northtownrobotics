@@ -14,13 +14,16 @@
 // function would not reach a page upgraded from plain HTML.
 //
 // An item is dragged within its checklist by its grip ([data-checklist-grip],
-// first in each row on the task page, never in the quick look): a
+// first in each row, on the task page and in the quick look): a
 // drag_gesture.js configuration (window.ntrDragGesture, required first), one
 // list per checklist (ul[data-checklist-list]), its items the rows
 // (li[data-checklist-item]), so an item never leaves its checklist. The rows
 // are one column, so the geometry is documents_drag.js's
 // (window.ntrDocumentsDrag, required before this): the orange bar
-// (body > .checklist-drop-bar) lies across the list. A mouse or pen press moved
+// (.checklist-drop-bar) lies across the list. It is the one configuration
+// marked inDialog: in the quick look its copy and bar are drawn inside the
+// popup (the innermost open <dialog> holding the press), and Escape during
+// the drag cancels the drag and leaves the popup open. A mouse or pen press moved
 // more than 6 px, a touch held 450 ms, or Space or Enter on the grip lifts the
 // row; letting go calls window.ntrChecklistDrop(checklistId, itemId, index,
 // build) (data-checklist-id, data-checklist-item-id's row, the 0-based place
@@ -140,6 +143,7 @@
   gesture.register({
     name: 'checklist',
     keyboard: true,
+    inDialog: true,
     ready: function () {
       return typeof window.ntrChecklistDrop === 'function' && !(window.ntrLive && window.ntrLive.inFlight());
     },

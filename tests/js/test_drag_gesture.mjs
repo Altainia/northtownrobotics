@@ -526,6 +526,106 @@ check(multiDropped.length, 3, 'three drops');
   multiLists = null;
 }
 
+// ── A popup: only a kind marked inDialog lifts there ───────────────────
+
+check(g.mayLiftIn({}, null), true, 'any kind lifts outside a popup');
+check(g.mayLiftIn({}, element()), false, 'an unmarked kind refuses a press inside an open dialog');
+check(g.mayLiftIn({ inDialog: true }, element()), true, 'an inDialog kind lifts inside one');
+{
+  // An open <dialog> holding the list: what the dialog holds is drawn there.
+  const inside = [];
+  const dialog = element({
+    scrollTop: 0,
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 600, bottom: 400, width: 600, height: 400 }),
+    appendChild(node) {
+      node.parentNode = dialog;
+      inside.push(node);
+    },
+    removeChild(node) {
+      node.parentNode = null;
+      inside.splice(inside.indexOf(node), 1);
+    },
+  });
+  const inDialogItem = (props) => element({ ...props, closest: (sel) => (sel === 'dialog[open]' ? dialog : null) });
+
+  // The fake kind (not inDialog) refuses the press: nothing lifts.
+  const refused = makeList();
+  refused.items = refused.items.map((item) =>
+    inDialogItem({ isFakeItem: true, getBoundingClientRect: item.getBoundingClientRect })
+  );
+  kindList = refused;
+  const before = appended.length;
+  pressAndLift(refused);
+  check(refused.items[0].classList.contains('is-drag-origin'), false, 'an unmarked kind lifts nothing in a popup');
+  check(appended.length, before, 'and draws nothing in the page');
+  fireDoc('pointerup', pointer(1, 300, 40));
+  check(click(), false, 'and swallows no click');
+  kindList = null;
+
+  // A kind marked inDialog lifts, its copy and bar inside the dialog.
+  const boxedDropped = [];
+  let boxedList = null;
+  g.register({
+    name: 'boxed',
+    inDialog: true,
+    keyboard: true,
+    ready: () => true,
+    find: (target) => (target.isBoxedItem && boxedList ? { origin: target, list: boxedList } : null),
+    items: (list) => list.items,
+    itemOf: (origin) => origin,
+    copy: (origin) => ({ node: element(), box: origin }),
+    copyHeight: false,
+    slotAt: g.slotAt,
+    barAt: (rects, slot, y) => {
+      const at = g.barBetween(rects, slot, y);
+      return at ? { left: at.x, top: at.top, height: at.height } : null;
+    },
+    menuSelector: '.boxed',
+    label: () => 'item',
+    listLabel: () => 'the list',
+    describe: () => ({}),
+    drop: (described, from, to) => boxedDropped.push([from, to]),
+  });
+  boxedList = makeList();
+  boxedList.items = boxedList.items.map((item) =>
+    inDialogItem({ isBoxedItem: true, getBoundingClientRect: item.getBoundingClientRect })
+  );
+  const pageBefore = appended.length;
+  pressAndLift(boxedList);
+  check(boxedList.items[0].classList.contains('is-drag-origin'), true, 'an inDialog kind lifts in a popup');
+  check(
+    inside.map((n) => (n.classList.contains('boxed-drag-copy') ? 'boxed-drag-copy' : n.className)),
+    ['boxed-drag-copy', 'boxed-drop-bar'],
+    'its copy and bar are drawn inside the dialog'
+  );
+  check(appended.length, pageBefore, 'and nothing in document.body');
+  // Escape during it: taken (so dialog.js never sees a close request), the
+  // drag put back.
+  const escaped = fireDoc('keydown', { key: 'Escape' });
+  check(escaped.prevented, true, 'Escape during a popup drag is the drag\'s');
+  check(boxedList.items[0].classList.contains('is-drag-origin'), false, 'and puts it back');
+  check(inside.length, 0, 'the copy and bar leave the dialog');
+  fireDoc('pointerup', pointer(1, 300, 40));
+  click();
+
+  // A drop inside the dialog is reported as anywhere else.
+  pressAndLift(boxedList);
+  fireDoc('pointerup', pointer(1, 300, 40));
+  click();
+  check(boxedDropped, [[0, 2]], 'a drop in a popup is reported');
+
+  // The keyboard's live region is said inside the dialog too.
+  fireDoc('keydown', { key: ' ', target: boxedList.items[1] });
+  flushTimers();
+  const region = inside.find((n) => n.id === 'drag-status');
+  check(region ? region.textContent : null, 'Lifted item. Up and Down arrows move it, Enter drops it, Escape puts it back.',
+    'a keyboard lift is said inside the dialog');
+  fireDoc('keydown', { key: 'Escape', target: boxedList.items[1] });
+  flushTimers();
+  check(region.textContent, 'item put back.', 'and its put back too');
+  boxedList = null;
+}
+
 // ── Nothing held once the gesture is over ───────────────────────────────
 
 const collected = new Set();

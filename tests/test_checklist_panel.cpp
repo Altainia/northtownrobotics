@@ -1203,6 +1203,69 @@ TEST_CASE("a drop moves the item and refocuses its grip", "[checklist_panel]")
 	CHECK(panel->summary_text().empty());
 }
 
+TEST_CASE("a drop in the quick look moves the item as on the page", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+	seeded                      fx{"checklist-panel-drop-popup", {"a", "b", "c"}};
+	const auto                  a = fx.items[0], b = fx.items[1], c = fx.items[2];
+	auto* const                 popup = app.root()->addNew<tasks::checklist_panel>(
+    fx.db, fx.task, tasks::permissions_for(coach_caps(), fx.db.settings()),
+    tasks::checklist_panel_deps{
+	                    .users = fx.users, .check = fixed_actor(coach_caps()), .viewer_id = 1, .in_popup = true});
+
+	popup->drop_for_test(std::to_string(fx.checklist), std::to_string(a), 2, stamp_of({a, b, c}));
+	CHECK(fx.texts() == std::vector<std::string>{"b", "c", "a"});
+	CHECK(toasts.said() == "Moved “a” to position 3 of 3.");
+	CHECK(popup->focus_target_for_test() == id_of("checklist-item-", a, "-grip"));
+
+	// Still re-checked: c, drawn before where b lands, is deleted elsewhere.
+	toasts.clear();
+	REQUIRE(fx.db.delete_item(c, "c").has_value());
+	popup->drop_for_test(std::to_string(fx.checklist), std::to_string(b), 1, stamp_of({b, c, a}));
+	CHECK(popup->summary_text() == "This list changed since it was shown. Nothing was moved.");
+	CHECK(fx.texts() == std::vector<std::string>{"b", "a"});
+	CHECK(toasts.said().empty());
+}
+
+TEST_CASE("an item's moves are one stack, a gap where a move is not offered", "[checklist_panel]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	seeded                     fx{"checklist-panel-stack", {"a", "b", "c"}};
+	auto* const                panel = fx.panel(app, coach_caps());
+	const auto                 html  = render(*panel);
+	// Every row's actions end in one stack; the first and last hold a gap for
+	// the move they do not have, so all three stacks line up.
+	std::size_t stacks = 0;
+	for(auto at = html.find("checklist-move-stack"); at != std::string::npos;
+	    at      = html.find("checklist-move-stack", at + 1))
+	{
+		++stacks;
+	}
+	CHECK(stacks == 3);
+	std::size_t gaps = 0;
+	for(auto at = html.find("checklist-move-gap"); at != std::string::npos;
+	    at      = html.find("checklist-move-gap", at + 1))
+	{
+		++gaps;
+	}
+	CHECK(gaps == 2);
+	CHECK_FALSE(contains(html, "checklist-move-slot"));
+	// Up and down of the middle row sit in the same stack, up first.
+	auto* const up   = find_by_id<Wt::WPushButton>(*panel, id_of("checklist-item-", fx.items[1], "-up"));
+	auto* const down = find_by_id<Wt::WPushButton>(*panel, id_of("checklist-item-", fx.items[1], "-down"));
+	REQUIRE(up != nullptr);
+	REQUIRE(down != nullptr);
+	CHECK(up->parent() == down->parent());
+	CHECK(up->parent()->styleClass() == "checklist-move-stack");
+	auto* const stack = dynamic_cast<Wt::WContainerWidget*>(up->parent());
+	REQUIRE(stack != nullptr);
+	CHECK(stack->indexOf(up) == 0);
+	CHECK(stack->indexOf(down) == 1);
+}
+
 TEST_CASE("a drop whose neighbours changed is refused and puts the list back", "[checklist_panel]")
 {
 	Wt::Test::WTestEnvironment  env;
@@ -1247,7 +1310,7 @@ TEST_CASE("a drop naming another checklist's item is ignored", "[checklist_panel
 	CHECK(panel->focus_target_for_test().empty());
 }
 
-TEST_CASE("no grip in the quick look or with one item", "[checklist_panel]")
+TEST_CASE("a grip on the page and in the quick look, never with one item", "[checklist_panel]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -1265,9 +1328,14 @@ TEST_CASE("no grip in the quick look or with one item", "[checklist_panel]")
 	  fx.db, fx.task, tasks::permissions_for(coach_caps(), fx.db.settings()),
 	  tasks::checklist_panel_deps{
 	    .users = fx.users, .check = fixed_actor(coach_caps()), .viewer_id = 1, .in_popup = true});
-	CHECK(find_by_id<Wt::WPushButton>(*popup, id_of("checklist-item-", fx.items[0], "-grip")) == nullptr);
-	CHECK_FALSE(contains(render(*popup), "data-checklist-grip"));
-	CHECK_FALSE(contains(render(*popup), "checklist-drop-bridge"));
+	// The quick look draws the grip, its help and the drop bridge as the page
+	// does: checklist.js lifts inside the open <dialog> (inDialog).
+	CHECK(find_by_id<Wt::WPushButton>(*popup, id_of("checklist-item-", fx.items[0], "-grip")) != nullptr);
+	CHECK(contains(render(*popup), "data-checklist-grip"));
+	CHECK(contains(render(*popup), "checklist-grip-help"));
+	CHECK(find_by_id<Wt::WWidget>(*popup, "checklist-drop-bridge") != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*popup, id_of("checklist-item-", only[0], "-grip")) == nullptr);
+	app.root()->removeWidget(popup);
 
 	// Nor for a viewer who may not edit.
 	auto* const reader = app.root()->addNew<tasks::checklist_panel>(
