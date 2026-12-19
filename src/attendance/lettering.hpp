@@ -90,18 +90,62 @@ namespace attendance
 	                                        const std::vector<entry_view>& entries, sys_seconds now,
 	                                        const time_zone* zone);
 
+	// An extra-credit window (spec 2026-12-18-extra-credit-design.md): one
+	// local date and wall times on it, as a meeting, but never a meeting:
+	// nothing that sums scheduled time sees one. Time present in it outside
+	// the schedule's meetings is added to credited time only.
+	struct extra_credit
+	{
+		long long            id{0};
+		year_month_day       day{};
+		std::chrono::minutes start{0}; // wall time from local midnight
+		std::chrono::minutes end{0};   // after start, same day
+		friend bool          operator==(const extra_credit&, const extra_credit&) = default;
+	};
+
+	// The window's instants, by the meeting rule.
+	meeting_window window_of(const extra_credit& w, const time_zone* zone);
+
+	struct extra_result
+	{
+		extra_credit         w;
+		meeting_window       window;
+		meeting_phase        phase{meeting_phase::to_come}; // from the whole window
+		std::chrono::seconds earned{0};                     // 0 unless ended
+		bool                 needs_sign_out{false};         // only when ended
+		// Nothing of the window is left once the day's meetings are taken
+		// out (a meeting added after the window may cover it).
+		bool inside_meetings{false};
+	};
+
+	// The windows on or after `from`, ordered by (day, start, id). Each earns
+	// credit_for's overlap over what is left of it once every meeting that
+	// day and every earlier window that day (by start, id) are taken out, so
+	// time inside a meeting is never extra and minutes two windows share
+	// count once, to the earlier. `entries` are one student's; derive_day
+	// runs once per date.
+	std::vector<extra_result> extra_results_for(const std::vector<extra_credit>& windows,
+	                                            const std::vector<meeting>& meetings, year_month_day from,
+	                                            const std::vector<entry_view>& entries, sys_seconds now,
+	                                            const time_zone* zone);
+
 	struct figures
 	{
 		std::chrono::seconds scheduled_so_far{0};
-		std::chrono::seconds credited{0};
+		std::chrono::seconds credited{0}; // extra_credited included
 		std::chrono::seconds still_to_come{0};
 		int                  ended{0};
 		int                  to_come{0}; // in-progress meetings included
 		int                  needs_sign_out{0};
+		std::chrono::seconds extra_credited{0};
+		int                  extra_needs_sign_out{0};
 		friend bool          operator==(const figures&, const figures&) = default;
 	};
 
 	figures figures_of(const std::vector<meeting_result>& results);
+	// As above, with each ended window's earned seconds added to credited and
+	// extra_credited, never to scheduled time.
+	figures figures_of(const std::vector<meeting_result>& results, const std::vector<extra_result>& extras);
 
 	// credited ÷ scheduled so far, rounded down; nullopt while no meeting has
 	// ended.
@@ -151,6 +195,11 @@ namespace attendance
 	// After each ended meeting, cumulative credited ÷ cumulative scheduled,
 	// rounded down; nullopt for a meeting not ended.
 	std::vector<std::optional<int>> running_percent(const std::vector<meeting_result>& results);
+	// As above, with an ended window's earned seconds joining the first ended
+	// meeting on or after its day, else the last ended meeting (none: left
+	// out, as the line has no point for it).
+	std::vector<std::optional<int>> running_percent(const std::vector<meeting_result>& results,
+	                                                const std::vector<extra_result>&   extras);
 
 	struct risk_row
 	{

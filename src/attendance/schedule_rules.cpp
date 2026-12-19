@@ -1,5 +1,8 @@
 #include "attendance/schedule_rules.hpp"
 
+#include <algorithm>
+#include <iterator>
+
 #include "auth/display_name_rules.hpp"
 #include "text.hpp"
 
@@ -42,6 +45,14 @@ namespace attendance
 			return "Only students can be assigned.";
 		case schedule_error::not_assigned:
 			return "That student is no longer assigned to this schedule.";
+		case schedule_error::window_bad_times:
+			return "An extra-credit window must end after it starts, on the same day.";
+		case schedule_error::all_in_meetings:
+			return "This time is all inside meetings, so it adds no extra credit.";
+		case schedule_error::too_many_windows:
+			return "A schedule can have at most 1,000 extra-credit windows.";
+		case schedule_error::window_gone:
+			return "That extra-credit window no longer exists.";
 		case schedule_error::failed:
 			break;
 		}
@@ -175,6 +186,30 @@ namespace attendance
 			}
 		}
 		return std::nullopt;
+	}
+
+	bool all_inside_meetings(const extra_credit& w, const std::vector<meeting>& meetings)
+	{
+		std::vector<meeting> that_day;
+		std::ranges::copy_if(meetings, std::back_inserter(that_day),
+		                     [&w](const meeting& m) { return m.day == w.day; });
+		std::ranges::sort(that_day, {}, &meeting::start);
+		// The first minute not yet covered, walked forward through the
+		// meetings in start order.
+		auto covered_to = w.start;
+		for(const auto& m: that_day)
+		{
+			if(m.start > covered_to)
+			{
+				break;
+			}
+			covered_to = std::max(covered_to, m.end);
+			if(covered_to >= w.end)
+			{
+				return true;
+			}
+		}
+		return covered_to >= w.end;
 	}
 
 	std::optional<schedule_error> meeting_refusal(const meeting& m)
