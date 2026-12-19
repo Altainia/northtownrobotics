@@ -620,6 +620,55 @@ TEST_CASE("Correct… opens that day's correction", "[student_record_view]")
 	}
 }
 
+TEST_CASE("Correct… on a window's row opens the correction for the window's day", "[student_record_view]")
+{
+	// A window on Alpha after Monday's meeting, 6:00–6:30 pm: Sam stayed to
+	// 6:25, so it earns 25 minutes and is listed.
+	const auto add_window = [](record_fixture& f, const two_schedules& s) {
+		attendance::schedule_db db{f.store, attendance::people_from(f.fixture.users)};
+		const auto              id = db.add_extra_credit(
+      s.alpha, attendance::extra_credit{.day = 2026y / November / 16, .start = 18h, .end = 18h + 30min});
+		REQUIRE(id.has_value());
+		return "lettering-" + std::to_string(s.alpha) + "-correct-extra-" + std::to_string(*id);
+	};
+
+	SECTION("with scripts, the record's popup on that day")
+	{
+		Wt::Test::WTestEnvironment environment;
+		Wt::WApplication           app{environment};
+		record_fixture             f;
+		f.seed();
+		const two_schedules s{f};
+		const auto          correct = add_window(f, s);
+		f.grant(f.coach);
+		f.sign_in(f.coach, auth::role::coach);
+		auto widget = f.open_sam();
+		REQUIRE(has(*widget, correct));
+		click(*widget, correct);
+		auto* const dialog = find_by_id<ui::modal_dialog>(*widget, "correct-dialog");
+		REQUIRE(dialog != nullptr);
+		CHECK(dialog->is_open());
+		CHECK(dialog->title() == "Correct Monday, November 16, 2026");
+	}
+
+	SECTION("without scripts, a link to the day's page")
+	{
+		Wt::Test::WTestEnvironment environment;
+		environment.setAjax(false);
+		Wt::WApplication app{environment};
+		record_fixture   f;
+		f.seed();
+		const two_schedules s{f};
+		const auto          correct = add_window(f, s);
+		f.grant(f.coach);
+		f.sign_in(f.coach, auth::role::coach);
+		auto       widget = f.open_sam();
+		const auto link   = html_of(*widget, correct);
+		CHECK(link.find("<a") != std::string::npos);
+		CHECK(link.find("attendance/student/" + std::to_string(f.sam) + "/day/2026-11-16") != std::string::npos);
+	}
+}
+
 TEST_CASE("a coach's record without an assignment draws no card", "[student_record_view]")
 {
 	Wt::Test::WTestEnvironment environment;

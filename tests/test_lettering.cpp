@@ -487,6 +487,26 @@ TEST_CASE("lettering: an open visit earns up to the window's end only once it ha
 	CHECK(after[0].earned == 120min);
 }
 
+TEST_CASE("lettering: a window in progress earns nothing and is not credited", "[lettering]")
+{
+	// A meeting that has ended, then a window under way at 17:00 holding a
+	// whole visit already (16:00 to 16:30).
+	const auto                    m = meeting_on(1, the_day, 13h, 14h);
+	const std::vector<entry_view> entries{terminal(1, at(13h)), terminal(2, at(14h)), terminal(3, at(16h)),
+	                                      terminal(4, at(16h, 30min))};
+	const auto                    now = at(17h);
+	const auto                    ex  = extras({window_on(1, the_day, 16h, 18h)}, {m}, entries, now);
+	REQUIRE(ex.size() == 1);
+	CHECK(ex[0].phase == meeting_phase::in_progress);
+	CHECK(ex[0].earned == 0s);
+	CHECK_FALSE(ex[0].needs_sign_out);
+	const auto results = attendance::results_for({m}, the_day, entries, now, chicago());
+	const auto f       = attendance::figures_of(results, ex);
+	CHECK(f.extra_credited == 0s);
+	CHECK(f.credited == 1h);
+	CHECK(f == attendance::figures_of(results));
+}
+
 TEST_CASE("lettering: a window before the from date is left out", "[lettering]")
 {
 	const year_month_day next_day{sys_days{the_day} + days{1}};
