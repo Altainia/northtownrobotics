@@ -586,6 +586,7 @@ namespace tasks
 			}
 			if(track)
 			{
+				// settle_clean is ignored over unsent typing, so this can lag the browser in a stale adopt.
 				m_marked_for_fields = false;
 				ui::settle_clean(std::string{task_form_id});
 			}
