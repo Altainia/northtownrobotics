@@ -51,6 +51,10 @@ namespace tasks
 		constexpr std::string_view no_unsaved      = "No unsaved changes.";
 		constexpr std::string_view unsaved_generic = "Unsaved changes.";
 
+		// The assignees' name in unsaved_fields(), which the pending items'
+		// unmark looks for: one spelling, so a rename cannot drop that guard.
+		constexpr std::string_view assignees_field = "Assignees";
+
 		// "Title", "Title and End", "Title, Type and End".
 		std::string field_list(const std::vector<std::string>& fields)
 		{
@@ -502,7 +506,7 @@ namespace tasks
 		std::ranges::sort(loaded);
 		if(selected_assignees() != loaded)
 		{
-			out.emplace_back("Assignees");
+			out.emplace_back(assignees_field);
 		}
 		if(const auto pending = pending_items(); pending > 0)
 		{
@@ -532,7 +536,7 @@ namespace tasks
 			// the assignees (their chips are buttons) or a stale save's adopted
 			// row, which the browser's own comparison cannot see.
 			const auto fields = unsaved_fields();
-			if(fields.empty() || m_marked_for_fields || std::ranges::contains(fields, std::string{"Assignees"}))
+			if(fields.empty() || m_marked_for_fields || std::ranges::contains(fields, std::string{assignees_field}))
 			{
 				return;
 			}
