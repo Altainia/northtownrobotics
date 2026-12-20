@@ -304,6 +304,51 @@ test.describe('checklists', () => {
     await expect(page.locator('#board-dialog-confirm')).toBeHidden();
   });
 
+  // A pending item's mark on the quick look is withdrawn when it is removed
+  // (ntrDialog.undirtyFrom), so a title typed and put back is no change.
+  test('in the quick look, Remove keeps a typed title asking, and the title put back asks nothing', async ({
+    page,
+  }) => {
+    const title = uniqueTitle('quick undirty');
+    const path = await checklistTask(page, title);
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Crate');
+
+    await gotoSettled(page, '/tasks');
+    await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('a.card-title'));
+    const dialog = page.locator('#board-dialog');
+    await expect(dialog.locator('.task-editor')).toBeVisible();
+    await waitForDomQuiet(page);
+
+    const titleField = dialog.locator('#task-editor-title');
+    await titleField.fill(`${title} renamed`);
+    await expect(dialog.locator('#save-task')).toBeEnabled();
+    const field = dialog.locator(`#checklist-${cid}-new`);
+    await field.fill('Rope');
+    await field.press('Enter');
+    const pending = dialog.locator('li.checklist-item-pending-row');
+    await expect(pending).toHaveCount(1);
+    await clickSettled(page, pending.locator('[id$="-remove"]'));
+    await expect(pending).toHaveCount(0);
+    await expect(dialog.locator('#task-unsaved')).toHaveText('Unsaved changes: Title.');
+    await waitForDomQuiet(page);
+
+    // The title is still typed: closing asks.
+    await clickSettled(page, '#board-dialog-close');
+    await expect(page.locator('#board-dialog-confirm')).toBeVisible();
+    await clickSettled(page, '#board-dialog-keep');
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+    await expect(dialog).toBeVisible();
+
+    // Put back: nothing is left to lose, and closing asks nothing.
+    await titleField.fill(title);
+    await expect(dialog.locator('#save-task')).toBeDisabled();
+    await waitForDomQuiet(page);
+    await clickSettled(page, '#board-dialog-close');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+  });
+
   test('ticking shows who and when, and the page has no unsaved changes', async ({ page }) => {
     const path = await checklistTask(page, uniqueTitle('tick'));
     await gotoSettled(page, path);
