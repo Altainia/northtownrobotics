@@ -63,6 +63,10 @@ namespace tasks
 
 		// A person was added or removed, by chip or checkbox (the checkbox's
 		// own change, with JavaScript off, arrives only with the next post).
+		// A chip's Add and Remove are buttons, which a popup's dialog.js never
+		// sees as work: the HOST says whether its popup holds work
+		// (ui::mark_popup_work), since only it knows what it was opened with
+		// and what else marks the popup. The picker marks nothing itself.
 		Wt::Signal<>& changed() { return m_changed; }
 
 		// ── Test seams ──────────────────────────────────────────────────
@@ -90,11 +94,9 @@ namespace tasks
 		// its list: the matches go (the server's copy too, so Enter cannot
 		// add one nobody can see), what was typed stays, and typing again
 		// brings them back.
-		void close_matches();
-		void add(long long id);
-		void remove(long long id);
-		// Tells the innermost open popup around this picker it holds unsaved work.
-		void                   mark_popup_dirty();
+		void                   close_matches();
+		void                   add(long long id);
+		void                   remove(long long id);
 		const assignee_option* option_for(long long id) const;
 
 		std::string                  m_id;

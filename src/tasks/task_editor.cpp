@@ -51,8 +51,7 @@ namespace tasks
 		constexpr std::string_view no_unsaved      = "No unsaved changes.";
 		constexpr std::string_view unsaved_generic = "Unsaved changes.";
 
-		// The assignees' name in unsaved_fields(), which the pending items'
-		// unmark looks for: one spelling, so a rename cannot drop that guard.
+		// The assignees' name in unsaved_fields() and the conflict details.
 		constexpr std::string_view assignees_field = "Assignees";
 
 		// "Title", "Title and End", "Title, Type and End".
@@ -502,9 +501,7 @@ namespace tasks
 		{
 			out.emplace_back("End");
 		}
-		auto loaded = m_loaded_assignee_ids;
-		std::ranges::sort(loaded);
-		if(selected_assignees() != loaded)
+		if(assignees_changed())
 		{
 			out.emplace_back(assignees_field);
 		}
@@ -520,47 +517,53 @@ namespace tasks
 		return m_checklists == nullptr ? 0 : m_checklists->pending_count();
 	}
 
+	bool task_editor::assignees_changed() const
+	{
+		if(m_assignees == nullptr)
+		{
+			return false;
+		}
+		auto loaded = m_loaded_assignee_ids;
+		std::ranges::sort(loaded);
+		return selected_assignees() != loaded;
+	}
+
+	bool task_editor::server_mark_due() const
+	{
+		return pending_items() > 0 || assignees_changed() || m_marked_for_fields;
+	}
+
 	void task_editor::checklist_pending_changed()
 	{
 		refresh_unsaved();
+		sync_server_mark();
+	}
+
+	void task_editor::sync_server_mark()
+	{
 		if(m_save == nullptr)
 		{
 			return;
 		}
-		if(pending_items() == 0)
+		// The one place the form's server mark and the quick look's popup
+		// mark follow a choice made with buttons. Due while anything the
+		// browser's own comparison cannot see is unsaved: pending checklist
+		// items, assignees other than those loaded, or a stale save's adopted
+		// row. Otherwise withdrawn, so the typed fields alone decide and a
+		// field typed back leaves the form clean; with none typed,
+		// refresh_unsaved has already settled it.
+		const bool due = server_mark_due();
+		if(due)
 		{
-			// The items marked the form and are gone. refresh_unsaved settled a
-			// form with nothing else unsaved; with a field still typed the mark
-			// is withdrawn instead, so the fields alone decide, and typing them
-			// back leaves the form clean. Not while another server mark stands:
-			// the assignees (their chips are buttons) or a stale save's adopted
-			// row, which the browser's own comparison cannot see.
-			const auto fields = unsaved_fields();
-			if(fields.empty() || m_marked_for_fields || std::ranges::contains(fields, std::string{assignees_field}))
-			{
-				return;
-			}
-			ui::unmark_changed(std::string{task_form_id});
-			if(m_host == editor_host::popup)
-			{
-				if(auto* const app = Wt::WApplication::instance(); app != nullptr)
-				{
-					app->doJavaScript("if(window.ntrDialog){ntrDialog.undirtyFrom('task-checklists');}");
-				}
-			}
-			return;
+			ui::mark_changed(std::string{task_form_id});
 		}
-		// Nothing was typed into a field of the form: the server marks it, so
-		// Save is enabled, leaving asks, and the words name the items.
-		ui::mark_changed(std::string{task_form_id});
-		// The quick look's close asks too: an item's Add is a button, which
-		// dialog.js never sees as work (as the assignee picker's chips).
+		else
+		{
+			ui::unmark_changed(std::string{task_form_id});
+		}
 		if(m_host == editor_host::popup)
 		{
-			if(auto* const app = Wt::WApplication::instance(); app != nullptr)
-			{
-				app->doJavaScript("if(window.ntrDialog){ntrDialog.dirtyFrom('task-checklists');}");
-			}
+			ui::mark_popup_work(*m_save, due);
 		}
 	}
 
@@ -887,7 +890,7 @@ namespace tasks
 		}
 		if(now->assignee_ids != yours_assignees)
 		{
-			add_row("Assignees", assignee_list_text(now->assignee_ids, m_users),
+			add_row(std::string{assignees_field}, assignee_list_text(now->assignee_ids, m_users),
 			        assignee_list_text(yours_assignees, m_users));
 		}
 	}

@@ -22,6 +22,7 @@
 #include "text.hpp"
 #include "widgets/button.hpp"
 #include "widgets/form_actions.hpp"
+#include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -130,6 +131,11 @@ namespace tasks
 		}
 		m_assignees = addNew<assignee_picker>("task-assignees", std::move(options), std::vector<long long>{});
 		m_assignees->addStyleClass("new-task-assignees");
+		// The New task popup starts with nobody chosen, and the chips are its
+		// only mark (ui::mark_popup_work): work while anyone is chosen, none
+		// once the last chip goes, the typed fields judged as ever.
+		m_assignees->changed().connect(
+		  this, [this] { ui::mark_popup_work(*m_title.control, !m_assignees->selected().empty()); });
 
 		auto* const actions = ui::add_form_actions(this);
 		add_form_button(actions, "task-create-open", "Create and open", ui::button_kind::secondary)

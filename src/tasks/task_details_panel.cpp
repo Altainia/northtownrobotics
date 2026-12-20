@@ -329,10 +329,13 @@ namespace tasks
 		m_assignees =
 		  parent->addNew<assignee_picker>("task-editor-assignees", std::move(options), loaded.assignee_ids);
 		m_assignees->addStyleClass("task-side-field");
-		m_assignees->changed().connect(this, &task_editor::refresh_unsaved);
 		// A chip added or removed is a server round trip the browser's own
-		// dirty marking never sees (the search field is data-dirty-ignore).
-		m_assignees->changed().connect(this, [] { ui::mark_changed(std::string{task_form_id}); });
+		// dirty marking never sees (the search field is data-dirty-ignore):
+		// the words follow, then the server's mark (sync_server_mark).
+		m_assignees->changed().connect(this, [this] {
+			refresh_unsaved();
+			sync_server_mark();
+		});
 	}
 
 	void task_editor::rebuild_watchers()

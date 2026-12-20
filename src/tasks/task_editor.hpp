@@ -238,6 +238,7 @@ namespace tasks
 		void choose_status_for_test(status s);
 		// The save bar's sentence (empty without JavaScript).
 		std::string unsaved_text_for_test() const;
+		bool        server_mark_due_for_test() const { return server_mark_due(); }
 		// What the question's "Revert changes" does.
 		void        revert_for_test() { revert(); }
 		std::string comment_body_for_test() const;
@@ -458,10 +459,20 @@ namespace tasks
 		std::vector<std::string> unsaved_fields() const;
 		// The checklist panel's pending items (0 without a panel).
 		std::size_t pending_items() const;
-		// The panel's pending items changed: the save bar's words follow, and
-		// while any are pending the form (and the quick look's popup) is
-		// marked dirty, since nothing was typed into a field of it.
+		// The panel's pending items changed: the save bar's words follow, then
+		// the server's mark (sync_server_mark).
 		void checklist_pending_changed();
+		// The assignees chosen differ from those loaded.
+		bool assignees_changed() const;
+		// Whether the form needs the server's mark: something unsaved the
+		// browser cannot compare (pending checklist items, a chip added or
+		// removed, a stale save's adopted row).
+		bool server_mark_due() const;
+		// The form's server mark (form_dirty.js) and, in the quick look, its
+		// popup's (ui::mark_popup_work) set to server_mark_due(): the one
+		// owner of both, so the items' mark and the chips' never withdraw
+		// each other's.
+		void sync_server_mark();
 		// A save's end once the task's fields are written (or, with only
 		// pending items, not touched): the pending items are written, then
 		// the form is cleaned, or kept dirty for any the store refused, whose
