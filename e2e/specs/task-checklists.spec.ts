@@ -10,7 +10,7 @@ import {
 } from '../playwright.config';
 import { claimAccount } from '../claim-flow';
 import { createAccount } from '../accounts';
-import { openNewTaskPopup } from '../task-board';
+import { addAssignee, openNewTaskPopup } from '../task-board';
 import {
   clickSettled,
   gotoSettled,
@@ -342,6 +342,41 @@ test.describe('checklists', () => {
 
     // Put back: nothing is left to lose, and closing asks nothing.
     await titleField.fill(title);
+    await expect(dialog.locator('#save-task')).toBeDisabled();
+    await waitForDomQuiet(page);
+    await clickSettled(page, '#board-dialog-close');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+  });
+
+  // Revert discards the pending items before the chips are back: the popup's
+  // mark must end withdrawn, or Close asks about nothing.
+  test('in the quick look, Revert of a pending item and a chip leaves Close asking nothing', async ({ page }) => {
+    const title = uniqueTitle('quick revert');
+    const path = await checklistTask(page, title);
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Tote');
+
+    await gotoSettled(page, '/tasks');
+    await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('a.card-title'));
+    const dialog = page.locator('#board-dialog');
+    await expect(dialog.locator('.task-editor')).toBeVisible();
+    await waitForDomQuiet(page);
+
+    const field = dialog.locator(`#checklist-${cid}-new`);
+    await field.fill('Rope');
+    await field.press('Enter');
+    await expect(dialog.locator('li.checklist-item-pending-row')).toHaveCount(1);
+    await addAssignee(page, checklistsCoachCredentials.username);
+    await expect(dialog.locator('#task-unsaved')).toHaveText('Unsaved changes: Assignees and 1 checklist item.');
+
+    await clickSettled(page, '#task-revert');
+    await clickSettled(page, '#task-revert-action');
+    await expectToast(page, 'Your changes were reverted.');
+    await expect(dialog.locator('li.checklist-item-pending-row')).toHaveCount(0);
+    await expect(dialog.locator('#task-editor-assignees-chips')).not.toContainText(
+      checklistsCoachCredentials.username,
+    );
     await expect(dialog.locator('#save-task')).toBeDisabled();
     await waitForDomQuiet(page);
     await clickSettled(page, '#board-dialog-close');

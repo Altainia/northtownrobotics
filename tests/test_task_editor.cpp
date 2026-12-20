@@ -2613,3 +2613,33 @@ TEST_CASE("pending items removed keep the mark while a chip is still added", "[t
 	CHECK(editor.server_mark_due_for_test());
 	CHECK(popup_left_marked(queued_js(editor)));
 }
+
+TEST_CASE("Revert in the quick look leaves its popup unmarked, pending items and a chip both undone",
+          "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"popup-revert-unmarks"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     member = users.create_user("riley", "Riley Chen", auth::role::student, auth::actor::system());
+	REQUIRE(member.has_value());
+	const auto id   = db.create_task(minimal_task("Pit cart"), 1);
+	const auto list = db.add_checklist(id, "Kit", 1).value();
+
+	auto  editor = make_popup_editor(db, users, id);
+	auto& panel  = checklists_of(editor);
+	panel.type_new_item_for_test(list, "Tape");
+	panel.add_item_for_test(list);
+	editor.set_assignee_checked_for_test(member->user_id, true);
+	REQUIRE(editor.server_mark_due_for_test());
+
+	editor.revert_for_test();
+	CHECK(panel.pending_count() == 0);
+	CHECK_FALSE(editor.assignee_checked_for_test(member->user_id));
+	CHECK_FALSE(editor.server_mark_due_for_test());
+	CHECK_FALSE(editor.has_unsaved_work());
+	CHECK_FALSE(popup_left_marked(queued_js(editor)));
+}

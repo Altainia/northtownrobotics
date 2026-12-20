@@ -642,6 +642,9 @@ namespace tasks
 
 	void task_editor::revert()
 	{
+		// The assignees first: discarding the pending items syncs the server
+		// mark, which must not find the chips still changed.
+		m_assignees->set_selected(m_loaded_assignee_ids);
 		if(m_checklists != nullptr)
 		{
 			m_checklists->discard_pending();
@@ -659,7 +662,6 @@ namespace tasks
 		}
 		m_start_date.control->setValueText(Wt::WString::fromUTF8(date_text(m_loaded_start_date)));
 		m_end_date.control->setValueText(Wt::WString::fromUTF8(date_text(m_loaded_end_date)));
-		m_assignees->set_selected(m_loaded_assignee_ids);
 		update_preview();
 
 		refresh_unsaved();
@@ -667,6 +669,9 @@ namespace tasks
 		{
 			m_marked_for_fields = false;
 			ui::mark_clean(std::string{task_form_id});
+			// Last, with everything loaded again: the popup's mark is withdrawn
+			// whatever an earlier sync in this event queued (mark_popup_work).
+			sync_server_mark();
 		}
 		m_status.announce("Your changes were reverted.");
 		m_title.control->setFocus(true);
