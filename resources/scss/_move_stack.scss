@@ -1,12 +1,16 @@
 // Move up over Move down: two small icon buttons (ui::add_icon_button)
 // stacked at the right of a row, still 24px tall, the smallest target. One
 // look for a team document's row and heading on /admin/documents
-// (_documents.scss) and a checklist item (_checklists.scss). Sizes only: the
-// buttons keep their icon-button colours (_buttons.scss).
-@mixin stack {
+// (_documents.scss), a checklist item (_checklists.scss) and the Pages and
+// Sponsors lists' Order column (_admin.scss). Sizes only: the buttons keep
+// their icon-button colours (_buttons.scss). `$at-end` pushes the stack to the
+// far end of a flex row; a table cell's stack has no row to push along.
+@mixin stack($at-end: true) {
   display: inline-flex;
   flex-direction: column;
-  margin-inline-start: auto;
+  @if $at-end {
+    margin-inline-start: auto;
+  }
 
   > button {
     min-width: 32px;

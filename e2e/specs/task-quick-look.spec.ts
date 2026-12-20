@@ -10,7 +10,7 @@ import {
 } from '../playwright.config';
 import { claimAccount } from '../claim-flow';
 import { createAccount } from '../accounts';
-import { addAssignee, openNewTaskPopup, openTaskMenu } from '../task-board';
+import { addAssignee, openNewTaskPopup, openTaskMenu, removeAssignee } from '../task-board';
 import { furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
 import { clickSettled, gotoSettled, markUnscripted, submitForm, waitForDomQuiet } from '../wt-helpers';
 import { expectToast } from '../toasts';
@@ -243,6 +243,98 @@ test.describe('the quick look, as a coach', () => {
 
     await expect(page.locator('#board-dialog-confirm')).toBeVisible();
     expect(await isOpen(page, 'board-dialog')).toBe(true);
+  });
+
+  // A chip added then removed is no change: the mark its Add made is
+  // withdrawn once the chips are back to those the task was opened with,
+  // while a typed field still counts.
+  test('a chip added then removed closes without asking, unless a field is typed', async ({ page }) => {
+    const name = quickLookCoachCredentials.username;
+    const title = uniqueTitle('chip undone');
+    await createTask(page, title);
+    await openQuickLook(page, title);
+    await addAssignee(page, name);
+    await removeAssignee(page, name);
+    await expect(page.locator('#board-dialog #save-task')).toBeDisabled();
+    await waitForDomQuiet(page);
+    await clickSettled(page, '#board-dialog-close');
+    await expect(page.locator('#board-dialog')).toBeHidden();
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+
+    // With the title typed, the same add and remove leaves the title to ask about.
+    await openQuickLook(page, title);
+    const field = page.locator('#board-dialog #task-editor-title');
+    await field.fill(`${title} renamed`);
+    await addAssignee(page, name);
+    await removeAssignee(page, name);
+    await expect(page.locator('#board-dialog #task-unsaved')).toHaveText('Unsaved changes: Title.');
+    await waitForDomQuiet(page);
+    await clickSettled(page, '#board-dialog-close');
+    await expect(page.locator('#board-dialog-confirm')).toBeVisible();
+    await clickSettled(page, '#board-dialog-keep');
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+
+    // And put back, nothing is left: closing asks nothing.
+    await field.fill(title);
+    await expect(page.locator('#board-dialog #save-task')).toBeDisabled();
+    await waitForDomQuiet(page);
+    await clickSettled(page, '#board-dialog-close');
+    await expect(page.locator('#board-dialog')).toBeHidden();
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+  });
+
+  test('the New task popup closes without asking after a chip added then removed', async ({ page }) => {
+    const name = quickLookCoachCredentials.username;
+    await gotoSettled(page, '/tasks');
+    await openNewTaskPopup(page);
+    await addAssignee(page, name, '#task-assignees');
+    await removeAssignee(page, name, '#task-assignees');
+    await waitForDomQuiet(page);
+    await clickSettled(page, '#board-dialog-close');
+    await expect(page.locator('#board-dialog')).toBeHidden();
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+
+    // A typed title still asks.
+    await openNewTaskPopup(page);
+    await page.locator('#task-title').fill(uniqueTitle('new chip'));
+    await addAssignee(page, name, '#task-assignees');
+    await removeAssignee(page, name, '#task-assignees');
+    await waitForDomQuiet(page);
+    await clickSettled(page, '#board-dialog-close');
+    await expect(page.locator('#board-dialog-confirm')).toBeVisible();
+    await clickSettled(page, '#board-dialog-discard');
+    await expect(page.locator('#board-dialog')).toBeHidden();
+  });
+
+  test('on the task page, a chip added then removed leaves without asking, unless a field is typed', async ({
+    page,
+  }) => {
+    const name = quickLookCoachCredentials.username;
+    const title = uniqueTitle('page chip undone');
+    await createTask(page, title);
+    const id = await taskId(page, title);
+    await gotoSettled(page, `/tasks/${id}`);
+    await addAssignee(page, name);
+    await removeAssignee(page, name);
+    await expect(page.locator('#task-unsaved')).toHaveText('No unsaved changes.');
+    await expect(page.locator('#save-task')).toBeDisabled();
+    await waitForDomQuiet(page);
+    await page.locator('.task-breadcrumb a').first().click();
+    await expect(page).toHaveURL(/\/tasks$/);
+    await expect(page.locator('dialog#leave-dialog[open]')).toHaveCount(0);
+
+    // With the title typed, leaving asks.
+    await gotoSettled(page, `/tasks/${id}`);
+    await page.locator('#task-editor-title').fill(`${title} renamed`);
+    await addAssignee(page, name);
+    await removeAssignee(page, name);
+    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Title.');
+    await expect(page.locator('#save-task')).toBeEnabled();
+    await waitForDomQuiet(page);
+    await page.locator('.task-breadcrumb a').first().click();
+    await expect(page.locator('#leave-dialog')).toBeVisible();
+    await clickSettled(page, '#leave-keep');
+    await expect(page.locator('#leave-dialog')).toBeHidden();
   });
 
   test('Escape after only a status change closes', async ({ page }) => {

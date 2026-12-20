@@ -1,4 +1,5 @@
 @use 'variables' as v;
+@use 'move_stack';
 
 // The admin CMS screens (src/admin/) and the draft banner content_page.cpp
 // renders above a page's <h1>.
@@ -1693,20 +1694,7 @@ div.media-image-picture {
 // state pill of its own (_editor_bar.scss).
 .pages-move-stack,
 .sponsors-move-stack {
-  display: inline-flex;
-  flex-direction: column;
-}
-
-.pages-move-stack > button,
-.sponsors-move-stack > button {
-  min-width: 32px;
-  min-height: 24px;
-}
-
-.pages-move-stack > button svg,
-.sponsors-move-stack > button svg {
-  width: 1rem;
-  height: 1rem;
+  @include move_stack.stack($at-end: false);
 }
 
 .pages-admin-order,

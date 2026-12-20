@@ -636,6 +636,37 @@ check(g.mayLiftIn({ inDialog: true }, element()), true, 'an inDialog kind lifts 
   check(boxedDropped.length, 1, 'and sends nothing');
   dialog.open = true;
 
+  // Near the popup's bottom edge the popup scrolls (autoScroll's drag.host
+  // branch), never the page under it.
+  {
+    let frame = null;
+    const raf = window.requestAnimationFrame;
+    window.requestAnimationFrame = (fn) => {
+      frame = fn;
+      return 1;
+    };
+    window.scrollBy = (x, y) => {
+      window.scrollY += y;
+    };
+    dialog.scrollTop = 0;
+    pressAndLift(boxedList);
+    fireDoc('pointermove', pointer(1, 300, 390, boxedList.items[0]));
+    check(typeof frame, 'function', 'a lift asks for a frame to scroll in');
+    frame();
+    check(dialog.scrollTop > 0, true, 'a pointer near the popup\'s bottom edge scrolls the popup');
+    check(window.scrollY, 0, 'and never the page');
+    const after = dialog.scrollTop;
+    fireDoc('pointermove', pointer(1, 300, 200, boxedList.items[0]));
+    frame();
+    check(dialog.scrollTop, after, 'away from its edges the popup stays put');
+    fireDoc('keydown', { key: 'Escape' });
+    fireDoc('pointerup', pointer(1, 300, 200));
+    click();
+    window.requestAnimationFrame = raf;
+    delete window.scrollBy;
+    dialog.scrollTop = 0;
+  }
+
   // The keyboard's live region is said inside the dialog too.
   fireDoc('keydown', { key: ' ', target: boxedList.items[1] });
   flushTimers();

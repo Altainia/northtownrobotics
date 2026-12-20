@@ -74,3 +74,10 @@ export async function addAssignee(page: Page, name: string, picker = '#task-edit
   await clickSettled(page, match);
   await expect(page.locator(`${picker}-chips`)).toContainText(name);
 }
+
+// A chip's "Remove <name>", in the picker whose DOM id prefix is `picker`.
+export async function removeAssignee(page: Page, name: string, picker = '#task-editor-assignees') {
+  const chips = page.locator(`${picker}-chips`);
+  await clickSettled(page, chips.getByRole('button', { name: `Remove ${name}`, exact: true }));
+  await expect(chips).not.toContainText(name);
+}

@@ -2,6 +2,7 @@
 #include <Wt/WApplication.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WPushButton.h>
+#include <Wt/WStringStream.h>
 #include <Wt/WText.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -16,6 +17,7 @@
 
 #include "auth/role.hpp"
 #include "auth/user_db.hpp"
+#include "tasks/checklist_panel.hpp"
 #include "tasks/task_editor.hpp"
 #include "widgets/confirm_popup.hpp"
 #include "widgets/modal_dialog.hpp"
@@ -23,6 +25,7 @@
 #include "tasks_test_fixture.hpp"
 #include "md_toolbar_check.hpp"
 #include "toast_capture.hpp"
+#include "widget_find.hpp"
 
 namespace
 {
@@ -2494,4 +2497,149 @@ TEST_CASE("a comment prefilled by the page is in the box and focused", "[task_pa
 	CHECK(editor.comment_body_for_test() ==
 	      "> Photo 6 of 12, replaced\n\n[See this change](https://example.org/x#change-a)");
 	CHECK(app.focus() == "comment-body");
+}
+
+// ── The server's mark: one owner for the chips and the pending items ─────
+
+namespace
+{
+	// Everything the editor has queued for the browser, in order: a widget
+	// never rendered sends its doJavaScript() with its first render.
+	std::string queued_js(Wt::WWidget& widget)
+	{
+		std::stringstream html;
+		Wt::WStringStream js;
+		widget.htmlText(html, js);
+		return js.str();
+	}
+
+	constexpr std::string_view popup_marked   = "ntrDialog.dirtyFrom('save-task')";
+	constexpr std::string_view popup_unmarked = "ntrDialog.undirtyFrom('save-task')";
+
+	// Whether the quick look's last word on its popup was "holds work".
+	bool popup_left_marked(const std::string& js)
+	{
+		const auto marked   = js.rfind(popup_marked);
+		const auto unmarked = js.rfind(popup_unmarked);
+		return marked != std::string::npos && (unmarked == std::string::npos || marked > unmarked);
+	}
+
+	tasks::checklist_panel& checklists_of(tasks::task_editor& editor)
+	{
+		auto* const found = find_by_id<tasks::checklist_panel>(editor, "task-checklists");
+		REQUIRE(found != nullptr);
+		return *found;
+	}
+} // namespace
+
+TEST_CASE("a chip added then removed leaves no mark on the quick look", "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"popup-chip-undone"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     member = users.create_user("riley", "Riley Chen", auth::role::student, auth::actor::system());
+	REQUIRE(member.has_value());
+	const auto id = db.create_task(minimal_task("Wire the drivetrain"), 1);
+
+	auto editor = make_popup_editor(db, users, id);
+	editor.set_assignee_checked_for_test(member->user_id, true);
+	CHECK(editor.server_mark_due_for_test());
+	editor.set_assignee_checked_for_test(member->user_id, false);
+	CHECK_FALSE(editor.server_mark_due_for_test());
+	CHECK_FALSE(editor.has_unsaved_work());
+
+	const auto js = queued_js(editor);
+	INFO(js);
+	CHECK(js.find(popup_marked) != std::string::npos);
+	CHECK(js.find(popup_unmarked) != std::string::npos);
+	CHECK_FALSE(popup_left_marked(js));
+}
+
+TEST_CASE("a chip removed keeps the quick look's mark while checklist items are pending", "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"popup-chip-with-pending"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     member = users.create_user("riley", "Riley Chen", auth::role::student, auth::actor::system());
+	REQUIRE(member.has_value());
+	const auto id   = db.create_task(minimal_task("Pit cart"), 1);
+	const auto list = db.add_checklist(id, "Kit", 1).value();
+
+	auto  editor = make_popup_editor(db, users, id);
+	auto& panel  = checklists_of(editor);
+	panel.type_new_item_for_test(list, "Tape");
+	panel.add_item_for_test(list);
+	REQUIRE(panel.pending_count() == 1);
+
+	editor.set_assignee_checked_for_test(member->user_id, true);
+	editor.set_assignee_checked_for_test(member->user_id, false);
+	CHECK(editor.server_mark_due_for_test());
+	CHECK(popup_left_marked(queued_js(editor)));
+
+	// The item removed too: nothing is left for the mark to stand for.
+	panel.remove_pending_for_test(1);
+	REQUIRE(panel.pending_count() == 0);
+	CHECK_FALSE(editor.server_mark_due_for_test());
+	CHECK_FALSE(popup_left_marked(queued_js(editor)));
+}
+
+TEST_CASE("pending items removed keep the mark while a chip is still added", "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"popup-pending-with-chip"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     member = users.create_user("riley", "Riley Chen", auth::role::student, auth::actor::system());
+	REQUIRE(member.has_value());
+	const auto id   = db.create_task(minimal_task("Pit cart"), 1);
+	const auto list = db.add_checklist(id, "Kit", 1).value();
+
+	auto  editor = make_popup_editor(db, users, id);
+	auto& panel  = checklists_of(editor);
+	editor.set_assignee_checked_for_test(member->user_id, true);
+	panel.type_new_item_for_test(list, "Tape");
+	panel.add_item_for_test(list);
+	panel.remove_pending_for_test(1);
+	CHECK(editor.server_mark_due_for_test());
+	CHECK(popup_left_marked(queued_js(editor)));
+}
+
+TEST_CASE("Revert in the quick look leaves its popup unmarked, pending items and a chip both undone",
+          "[task_page][popup]")
+{
+	Wt::Test::WTestEnvironment  env;
+	Wt::WApplication            app{env};
+	test_support::toast_capture toasts;
+
+	temp_db        file{"popup-revert-unmarks"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     member = users.create_user("riley", "Riley Chen", auth::role::student, auth::actor::system());
+	REQUIRE(member.has_value());
+	const auto id   = db.create_task(minimal_task("Pit cart"), 1);
+	const auto list = db.add_checklist(id, "Kit", 1).value();
+
+	auto  editor = make_popup_editor(db, users, id);
+	auto& panel  = checklists_of(editor);
+	panel.type_new_item_for_test(list, "Tape");
+	panel.add_item_for_test(list);
+	editor.set_assignee_checked_for_test(member->user_id, true);
+	REQUIRE(editor.server_mark_due_for_test());
+
+	editor.revert_for_test();
+	CHECK(panel.pending_count() == 0);
+	CHECK_FALSE(editor.assignee_checked_for_test(member->user_id));
+	CHECK_FALSE(editor.server_mark_due_for_test());
+	CHECK_FALSE(editor.has_unsaved_work());
+	CHECK_FALSE(popup_left_marked(queued_js(editor)));
 }

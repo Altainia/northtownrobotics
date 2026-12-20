@@ -122,4 +122,18 @@ namespace ui
 		bool                  m_open{false};
 		int                   m_open_serial{0};
 	};
+
+	// A choice made with buttons (an assignee's chip, a checklist item's Add),
+	// which dialog.js never sees as typing: while `due`, the innermost open
+	// popup holding `anchor` (which must carry an id of its own) holds work
+	// (ntrDialog.dirtyFrom); once not, that mark is withdrawn and the popup is
+	// judged by its fields again, their baselines kept (undirtyFrom). Nothing
+	// outside an open popup, as on the task page. A popup has one such mark,
+	// so ONE owner calls this, deciding `due` from everything it stands for:
+	// two callers would withdraw each other's. The mark is widget-level JS on
+	// `anchor`, which Wt sends after the JS of shallower widgets in the same
+	// response: a `due` mark queued in the same event as the dialog's own
+	// mark_clean() runs AFTER the clean, so an owner that cleans must send its
+	// final mark_popup_work last, once its state is what it will stay.
+	void mark_popup_work(Wt::WWidget& anchor, bool due);
 } // namespace ui

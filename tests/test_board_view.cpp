@@ -5,6 +5,7 @@
 #include <Wt/WEvent.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WPushButton.h>
+#include <Wt/WStringStream.h>
 #include <Wt/WText.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -3566,4 +3567,41 @@ TEST_CASE("without scripts Apply takes the posted search with it", "[board_view]
 	box->setText("a/../b");
 	apply->clicked().emit(Wt::WMouseEvent{});
 	CHECK(board->redirected_for_test() == app.makeAbsoluteUrl(app.bookmarkUrl("/tasks")));
+}
+
+TEST_CASE("the New task popup's mark follows its chips: on while anyone is chosen, off once none is")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"new-task-chip-mark"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     ava = users.create_user("ava", "Ava Ng", auth::role::student, auth::actor::system());
+	REQUIRE(ava.has_value());
+
+	Wt::WContainerWidget host;
+	status_region        status;
+	status.attach(&host, "new-task-summary");
+	auto* const form = host.addNew<tasks::new_task_form>(
+	  tasks::new_task_context{.db           = db,
+	                          .users        = users,
+	                          .capabilities = auth::capabilities_for(auth::role::coach),
+	                          .check        = fixed_actor(auth::capabilities_for(auth::role::coach)),
+	                          .viewer_id    = 1},
+	  std::nullopt, tasks::new_task_mode::popup, status, tasks::new_task_form::created_fn{});
+
+	form->set_assignee_for_test(ava->user_id, true);
+	form->set_assignee_for_test(ava->user_id, false);
+
+	std::stringstream html;
+	Wt::WStringStream js;
+	host.htmlText(html, js);
+	const auto queued   = js.str();
+	const auto marked   = queued.rfind("ntrDialog.dirtyFrom('task-title')");
+	const auto unmarked = queued.rfind("ntrDialog.undirtyFrom('task-title')");
+	INFO(queued);
+	REQUIRE(marked != std::string::npos);
+	REQUIRE(unmarked != std::string::npos);
+	CHECK(unmarked > marked);
 }

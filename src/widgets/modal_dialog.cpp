@@ -182,4 +182,10 @@ namespace ui
 		}
 		doJavaScript("ntrDialog.close(" + literal(id()) + "," + literal(focus) + ");");
 	}
+
+	void mark_popup_work(Wt::WWidget& anchor, bool due)
+	{
+		anchor.doJavaScript(std::string{"if(window.ntrDialog){ntrDialog."} + (due ? "dirtyFrom(" : "undirtyFrom(") +
+		                    literal(anchor.id()) + ");}");
+	}
 } // namespace ui

@@ -1058,9 +1058,11 @@ typing kept. **An added item waits for the task's Save changes** (spec `2026-12-
 drawn at once with a "Not saved" tag and its own Remove (`#checklist-pending-<n>-remove`), said as the toast "Added." with
 the note "Save changes to keep it.", and handed to the editor through `pending_count()`, `pending_changed()`,
 `commit_pending()` (a `pending_commit`: what was added, the refusals, and whether the task had closed) and
-`discard_pending()`; the editor names them in its status ("Unsaved changes: Title and 2 checklist items."), marks the form
-changed (`ui::mark_changed`, and `ntrDialog.dirtyFrom` in the quick look) and withdraws that mark when the last one is
-removed (`ui::unmark_changed`, `ntrDialog.undirtyFrom`, kept while another server mark stands); Save runs `update_task`
+`discard_pending()`; the editor names them in its status ("Unsaved changes: Title and 2 checklist items."), and keeps **one
+server mark** for the form and the quick look's popup, `task_editor::sync_server_mark()` (`ui::mark_changed` /
+`unmark_changed` and `ui::mark_popup_work`), due while items are pending, the assignees differ from those loaded
+(`assignees_changed()`, so a chip added then removed is no change) or a stale save's row was adopted, and withdrawn
+otherwise, Revert sending it last; Save runs `update_task`
 first, then `add_items` per checklist (a Save holding only items skips `update_task`; fields saved but items refused say
 "Saved the task's fields."), Revert removes them, and a checklist deleted meanwhile, a task closed or the panel turned
 read-only keeps their words in the note ("These items weren't added: …"); deleting one's own checklist takes its
@@ -1080,7 +1082,8 @@ that differ from what was drawn (`apply_ticks`), so a box left as drawn never un
 every box with any press, another press's redraw keeps the boxes as posted (`m_posted_ticks`) and writes none, and Uncheck
 all or Delete forgets them. **Items drag within their checklist** (`resources/js/checklist.js`, a `drag_gesture.js`
 configuration `checklist`, `keyboard: true`, the documents' geometry): a grip (`#checklist-item-<iid>-grip`, scripts only,
-two or more items, in the quick look too, its Move up / Move down a stacked pair, `resources/scss/_move_stack.scss`) reports `window.ntrChecklistDrop(checklistId, itemId, index, build)` to
+two or more items, in the quick look too, its Move up / Move down a stacked pair, `resources/scss/_move_stack.scss`, the mixin the Documents, Pages and
+Sponsors lists' stacks share) reports `window.ntrChecklistDrop(checklistId, itemId, index, build)` to
 `checklist_drop_bridge` (one per panel, under Wt's own id and the class `checklist-drop-bridge`, so a quick look's
 retired editor's bridge never shadows the new one), and a drop is the Move buttons' own path.
 **Live**: a task page ticks every 5 s; `task_editor` is its `ui::live_screen` (`ctx.show_live(editor)`), and the board's
@@ -1974,7 +1977,9 @@ an exception caught inside the guard, must call `rollback()`, which undoes the w
 and in the session's cache (a rolled-back `modify()` would otherwise be written by the session's
 next transaction); in `read_then_write`'s nested case it ends the caller's transaction too.
 
-**`src/widgets/modal_dialog.hpp` and `resources/js/dialog.js` — every popup.** `ui::modal_dialog`
+**`src/widgets/modal_dialog.hpp` and `resources/js/dialog.js` — every popup.** (`ui::mark_popup_work(anchor, due)` is
+the server's mark on the popup holding `anchor`, one owner per popup; it is JS on the anchor, so it runs after the
+dialog's own `mark_clean()` in the same response, and an owner that cleans sends its final mark last.) `ui::modal_dialog`
 is a native `<dialog>`, opened modally, labelled by its own heading, with a visible Close as well
 as Escape; below 48rem it fills the viewport (`_dialog.scss`). **The server and the browser keep
 one open/closed state between them**: a close the browser does itself arrives as a `JSignal`
@@ -2282,7 +2287,9 @@ widget for the task page and the New task form: with JavaScript, chips with "Rem
 none); without, a checkbox per person inside a closed `ui::add_disclosure`. It holds the choice
 only: each `assignee_option::may_change` comes from its host's permission rules, and **the host
 re-checks them at the press**, because a forged post can tick a disabled box. A removed member is
-kept as `auth::removed_member_name` so a save cannot drop them silently. A second assignee field
+kept as `auth::removed_member_name` so a save cannot drop them silently. **The picker marks nothing itself**: its host
+decides whether its popup holds work (the task editor's `sync_server_mark`; the New task form while anyone is chosen).
+A second assignee field
 is the copy that asks the question differently.
 
 **`src/widgets/header_panel.hpp` — an icon in the site header with a count and a panel under it.**

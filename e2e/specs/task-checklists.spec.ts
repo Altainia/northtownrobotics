@@ -10,8 +10,17 @@ import {
 } from '../playwright.config';
 import { claimAccount } from '../claim-flow';
 import { createAccount } from '../accounts';
-import { openNewTaskPopup } from '../task-board';
-import { clickSettled, gotoSettled, holdLiveTicks, markUnscripted, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { addAssignee, openNewTaskPopup } from '../task-board';
+import {
+  clickSettled,
+  gotoSettled,
+  holdLiveTicks,
+  hurryLiveTicks,
+  markUnscripted,
+  setForm,
+  submitForm,
+  waitForDomQuiet,
+} from '../wt-helpers';
 import { expectToast } from '../toasts';
 
 // A task's checklists (spec 2026-12-17-checklists-copy-search-design.md, Part
@@ -288,6 +297,86 @@ test.describe('checklists', () => {
     await clickSettled(page, quickPending.locator('[id$="-remove"]'));
     await expect(quickPending).toHaveCount(0);
     await expect(dialog.locator('#task-unsaved')).toHaveText('No unsaved changes.');
+    await expect(dialog.locator('#save-task')).toBeDisabled();
+    await waitForDomQuiet(page);
+    await clickSettled(page, '#board-dialog-close');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+  });
+
+  // A pending item's mark on the quick look is withdrawn when it is removed
+  // (ntrDialog.undirtyFrom), so a title typed and put back is no change.
+  test('in the quick look, Remove keeps a typed title asking, and the title put back asks nothing', async ({
+    page,
+  }) => {
+    const title = uniqueTitle('quick undirty');
+    const path = await checklistTask(page, title);
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Crate');
+
+    await gotoSettled(page, '/tasks');
+    await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('a.card-title'));
+    const dialog = page.locator('#board-dialog');
+    await expect(dialog.locator('.task-editor')).toBeVisible();
+    await waitForDomQuiet(page);
+
+    const titleField = dialog.locator('#task-editor-title');
+    await titleField.fill(`${title} renamed`);
+    await expect(dialog.locator('#save-task')).toBeEnabled();
+    const field = dialog.locator(`#checklist-${cid}-new`);
+    await field.fill('Rope');
+    await field.press('Enter');
+    const pending = dialog.locator('li.checklist-item-pending-row');
+    await expect(pending).toHaveCount(1);
+    await clickSettled(page, pending.locator('[id$="-remove"]'));
+    await expect(pending).toHaveCount(0);
+    await expect(dialog.locator('#task-unsaved')).toHaveText('Unsaved changes: Title.');
+    await waitForDomQuiet(page);
+
+    // The title is still typed: closing asks.
+    await clickSettled(page, '#board-dialog-close');
+    await expect(page.locator('#board-dialog-confirm')).toBeVisible();
+    await clickSettled(page, '#board-dialog-keep');
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+    await expect(dialog).toBeVisible();
+
+    // Put back: nothing is left to lose, and closing asks nothing.
+    await titleField.fill(title);
+    await expect(dialog.locator('#save-task')).toBeDisabled();
+    await waitForDomQuiet(page);
+    await clickSettled(page, '#board-dialog-close');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#board-dialog-confirm')).toBeHidden();
+  });
+
+  // Revert discards the pending items before the chips are back: the popup's
+  // mark must end withdrawn, or Close asks about nothing.
+  test('in the quick look, Revert of a pending item and a chip leaves Close asking nothing', async ({ page }) => {
+    const title = uniqueTitle('quick revert');
+    const path = await checklistTask(page, title);
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Tote');
+
+    await gotoSettled(page, '/tasks');
+    await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('a.card-title'));
+    const dialog = page.locator('#board-dialog');
+    await expect(dialog.locator('.task-editor')).toBeVisible();
+    await waitForDomQuiet(page);
+
+    const field = dialog.locator(`#checklist-${cid}-new`);
+    await field.fill('Rope');
+    await field.press('Enter');
+    await expect(dialog.locator('li.checklist-item-pending-row')).toHaveCount(1);
+    await addAssignee(page, checklistsCoachCredentials.username);
+    await expect(dialog.locator('#task-unsaved')).toHaveText('Unsaved changes: Assignees and 1 checklist item.');
+
+    await clickSettled(page, '#task-revert');
+    await clickSettled(page, '#task-revert-action');
+    await expectToast(page, 'Your changes were reverted.');
+    await expect(dialog.locator('li.checklist-item-pending-row')).toHaveCount(0);
+    await expect(dialog.locator('#task-editor-assignees-chips')).not.toContainText(
+      checklistsCoachCredentials.username,
+    );
     await expect(dialog.locator('#save-task')).toBeDisabled();
     await waitForDomQuiet(page);
     await clickSettled(page, '#board-dialog-close');
@@ -679,6 +768,77 @@ test.describe('checklists', () => {
     await expect(dialog).toBeVisible();
     await expect(page.locator('#board-dialog > .checklist-drop-bar')).toHaveCount(0);
     expect(await page.evaluate(() => (window as unknown as { boardLifted: boolean }).boardLifted)).toBe(false);
+
+    // Written: the task page after a reload shows the new order.
+    await gotoSettled(page, path);
+    await expect
+      .poll(() =>
+        page
+          .locator(`#checklist-${cid}-items > li .checklist-item-text`)
+          .evaluateAll((els) => els.map((e) => e.textContent ?? ''))
+      )
+      .toEqual(['Beta', 'Gamma', 'Alpha']);
+  });
+
+  // Reload draws the task again in the open popup, with a new checklist
+  // panel and drop bridge; a drag must reach the new one (each bridge's id is
+  // its own, never one fixed id the retired panel's still holds).
+  test('in the quick look, after Reload, an item is still dragged by its grip', async ({ page, browser }) => {
+    test.setTimeout(90_000);
+    const title = uniqueTitle('reload drag');
+    const path = await checklistTask(page, title);
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Rack');
+    await addItems(page, cid, ['Alpha', 'Beta', 'Gamma']);
+    const alpha = (await itemRow(page, cid, 'Alpha').getAttribute('id'))!.replace('checklist-item-', '');
+
+    await gotoSettled(page, '/tasks');
+    await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('a.card-title'));
+    const dialog = page.locator('#board-dialog');
+    await expect(dialog.locator('.task-editor')).toBeVisible();
+    await waitForDomQuiet(page);
+    await hurryLiveTicks(page, 1_000);
+
+    // Another browser changes the task's description through its page.
+    const other = await browser.newContext({ storageState: checklistsCoachStateFile });
+    try {
+      const second = await other.newPage();
+      await gotoSettled(second, path);
+      await setForm(second, [['#task-editor-description', 'Changed by the other browser.']]);
+      await clickSettled(second, '#save-task');
+      await expectToast(second, 'Saved.');
+    } finally {
+      await other.close();
+    }
+
+    await expect(dialog.locator('#quick-look-changed')).toHaveText(
+      'This task was changed since you opened it. Reload it to see the change.',
+      { timeout: 10_000 },
+    );
+    await clickSettled(page, '#quick-look-reload');
+    await expect(dialog.locator('#quick-look-reload')).toHaveCount(0);
+    await expect(dialog.locator('#task-editor-description')).toHaveValue('Changed by the other browser.');
+    await waitForDomQuiet(page);
+    await holdLiveTicks(page);
+
+    const order = () =>
+      dialog
+        .locator(`#checklist-${cid}-items > li .checklist-item-text`)
+        .evaluateAll((els) => els.map((e) => e.textContent ?? ''));
+    const grip = dialog.locator(`#checklist-item-${alpha}-grip`);
+    await expect(grip).toBeVisible();
+    await dialog.locator(`#checklist-${cid}-items`).evaluate((list) => list.scrollIntoView({ block: 'center' }));
+    const from = (await grip.boundingBox())!;
+    const gamma = (await itemRow(page, cid, 'Gamma').boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2 + 10, { steps: 3 });
+    await page.mouse.move(from.x + from.width / 2, gamma.y + gamma.height * 0.8, { steps: 12 });
+    await expect(page.locator('#board-dialog > .checklist-drop-bar')).toBeVisible();
+    await page.mouse.up();
+    await expectToast(page, 'Moved “Alpha” to position 3 of 3.');
+    await expect.poll(order).toEqual(['Beta', 'Gamma', 'Alpha']);
+    await expect(dialog).toBeVisible();
 
     // Written: the task page after a reload shows the new order.
     await gotoSettled(page, path);

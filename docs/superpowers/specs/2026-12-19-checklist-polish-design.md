@@ -53,8 +53,8 @@ The partner tried checklists in the task popup:
      edited. Whenever the checklists turn read-only (archived, or `edit_details` lost, at a tick or a press), the items
      go, but never silently: their words are kept in the note, "These items weren't added: “a”, “b”." (one item: "This
      item wasn't added: “a”."), to copy.
-   - Deleting a checklist that holds pending items asks about them too ("It holds 2 items not saved yet, which go with
-     it.") and drops them with it, saying nothing about a deletion elsewhere.
+   - Deleting a checklist that holds pending items asks about them too (its words are under Copy, below) and drops them
+     with it, saying nothing about a deletion elsewhere.
    - **Without JavaScript**, pending items are held by the screen until "Save changes" posts. This is the same post the
      task form makes, and every press carries the form, so a pending item survives other presses on the page. A
      navigation away loses it, as any unsaved field is lost without scripts.
@@ -75,6 +75,19 @@ The partner tried checklists in the task popup:
    - `.task-save-bar` gains horizontal padding (`v.$space-md`), so its status and buttons sit inside the band on the task
      page and in the popup.
    - It is checked at 390 px and 1280 px, with no sideways scroll.
+
+## Copy
+
+Delete checklist…'s explanation, one sentence for what the checklist holds and one for what becomes of it:
+
+| Holds | Explanation |
+| --- | --- |
+| nothing | It holds no items. |
+| 1 stored item | It holds 1 item. The item is deleted with it. |
+| 2 stored items | It holds 2 items. They are deleted with it. |
+| 1 pending item | It holds 1 item not saved yet, which goes with it. |
+| 2 pending items | It holds 2 items not saved yet, which go with it. |
+| 2 stored, 1 pending | It holds 2 items and 1 item not saved yet. They are deleted with it. |
 
 ## Non-goals
 
