@@ -11,7 +11,16 @@ import {
 import { claimAccount } from '../claim-flow';
 import { createAccount } from '../accounts';
 import { openNewTaskPopup } from '../task-board';
-import { clickSettled, gotoSettled, holdLiveTicks, markUnscripted, submitForm, waitForDomQuiet } from '../wt-helpers';
+import {
+  clickSettled,
+  gotoSettled,
+  holdLiveTicks,
+  hurryLiveTicks,
+  markUnscripted,
+  setForm,
+  submitForm,
+  waitForDomQuiet,
+} from '../wt-helpers';
 import { expectToast } from '../toasts';
 
 // A task's checklists (spec 2026-12-17-checklists-copy-search-design.md, Part
@@ -679,6 +688,77 @@ test.describe('checklists', () => {
     await expect(dialog).toBeVisible();
     await expect(page.locator('#board-dialog > .checklist-drop-bar')).toHaveCount(0);
     expect(await page.evaluate(() => (window as unknown as { boardLifted: boolean }).boardLifted)).toBe(false);
+
+    // Written: the task page after a reload shows the new order.
+    await gotoSettled(page, path);
+    await expect
+      .poll(() =>
+        page
+          .locator(`#checklist-${cid}-items > li .checklist-item-text`)
+          .evaluateAll((els) => els.map((e) => e.textContent ?? ''))
+      )
+      .toEqual(['Beta', 'Gamma', 'Alpha']);
+  });
+
+  // Reload draws the task again in the open popup, with a new checklist
+  // panel and drop bridge; a drag must reach the new one (each bridge's id is
+  // its own, never one fixed id the retired panel's still holds).
+  test('in the quick look, after Reload, an item is still dragged by its grip', async ({ page, browser }) => {
+    test.setTimeout(90_000);
+    const title = uniqueTitle('reload drag');
+    const path = await checklistTask(page, title);
+    await gotoSettled(page, path);
+    const cid = await addChecklist(page, 'Rack');
+    await addItems(page, cid, ['Alpha', 'Beta', 'Gamma']);
+    const alpha = (await itemRow(page, cid, 'Alpha').getAttribute('id'))!.replace('checklist-item-', '');
+
+    await gotoSettled(page, '/tasks');
+    await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('a.card-title'));
+    const dialog = page.locator('#board-dialog');
+    await expect(dialog.locator('.task-editor')).toBeVisible();
+    await waitForDomQuiet(page);
+    await hurryLiveTicks(page, 1_000);
+
+    // Another browser changes the task's description through its page.
+    const other = await browser.newContext({ storageState: checklistsCoachStateFile });
+    try {
+      const second = await other.newPage();
+      await gotoSettled(second, path);
+      await setForm(second, [['#task-editor-description', 'Changed by the other browser.']]);
+      await clickSettled(second, '#save-task');
+      await expectToast(second, 'Saved.');
+    } finally {
+      await other.close();
+    }
+
+    await expect(dialog.locator('#quick-look-changed')).toHaveText(
+      'This task was changed since you opened it. Reload it to see the change.',
+      { timeout: 10_000 },
+    );
+    await clickSettled(page, '#quick-look-reload');
+    await expect(dialog.locator('#quick-look-reload')).toHaveCount(0);
+    await expect(dialog.locator('#task-editor-description')).toHaveValue('Changed by the other browser.');
+    await waitForDomQuiet(page);
+    await holdLiveTicks(page);
+
+    const order = () =>
+      dialog
+        .locator(`#checklist-${cid}-items > li .checklist-item-text`)
+        .evaluateAll((els) => els.map((e) => e.textContent ?? ''));
+    const grip = dialog.locator(`#checklist-item-${alpha}-grip`);
+    await expect(grip).toBeVisible();
+    await dialog.locator(`#checklist-${cid}-items`).evaluate((list) => list.scrollIntoView({ block: 'center' }));
+    const from = (await grip.boundingBox())!;
+    const gamma = (await itemRow(page, cid, 'Gamma').boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2 + 10, { steps: 3 });
+    await page.mouse.move(from.x + from.width / 2, gamma.y + gamma.height * 0.8, { steps: 12 });
+    await expect(page.locator('#board-dialog > .checklist-drop-bar')).toBeVisible();
+    await page.mouse.up();
+    await expectToast(page, 'Moved “Alpha” to position 3 of 3.');
+    await expect.poll(order).toEqual(['Beta', 'Gamma', 'Alpha']);
+    await expect(dialog).toBeVisible();
 
     // Written: the task page after a reload shows the new order.
     await gotoSettled(page, path);
