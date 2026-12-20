@@ -999,7 +999,7 @@ TEST_CASE("Delete checklist's explanation for one item and none", "[checklist_pa
 
 	panel.open_menu_for_test(fx.checklist);
 	click(panel, id_of("checklist-", fx.checklist, "-delete"));
-	CHECK(contains(render(page.popup), "It holds 1 item. It is deleted with it."));
+	CHECK(contains(render(page.popup), "It holds 1 item. The item is deleted with it."));
 	click(page.popup, "checklist-delete-safe");
 	panel.open_menu_for_test(empty);
 	click(panel, id_of("checklist-", empty, "-delete"));
@@ -2137,8 +2137,7 @@ TEST_CASE("Delete checklist with pending items asks about them and never says de
 
 	panel.open_menu_for_test(fx.checklist);
 	click(panel, id_of("checklist-", fx.checklist, "-delete"));
-	CHECK(contains(render(page.popup),
-	               "It holds 1 item. It is deleted with it. It holds 2 items not saved yet, which go with it."));
+	CHECK(contains(render(page.popup), "It holds 1 item and 2 items not saved yet. They are deleted with it."));
 	click(page.popup, "checklist-delete-safe");
 	panel.open_menu_for_test(empty);
 	click(panel, id_of("checklist-", empty, "-delete"));

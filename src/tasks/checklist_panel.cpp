@@ -2455,18 +2455,29 @@ namespace tasks
 			  .on_confirm   = [this, checklist_id](const std::string&) { uncheck_all(checklist_id); },
 			};
 		}
-		const auto  count   = c.items.size();
-		const auto  pending = m_pending.contains(checklist_id) ? m_pending.at(checklist_id).size() : std::size_t{0};
-		std::string explanation = count == 0 ? (pending == 0 ? std::string{"It holds no items."} : std::string{})
-		                          : count == 1
-		                            ? std::string{"It holds 1 item. It is deleted with it."}
-		                            : "It holds " + std::to_string(count) + " items. They are deleted with it.";
-		if(pending > 0)
+		const auto count   = c.items.size();
+		const auto pending = m_pending.contains(checklist_id) ? m_pending.at(checklist_id).size() : std::size_t{0};
+		const auto items = [](std::size_t n) { return n == 1 ? std::string{"1 item"} : std::to_string(n) + " items"; };
+		// One sentence for what it holds and one for what becomes of it.
+		std::string explanation;
+		if(count == 0 && pending == 0)
 		{
-			explanation +=
-			  (explanation.empty() ? "" : " ") +
-			  (pending == 1 ? std::string{"It holds 1 item not saved yet, which goes with it."}
-			                : "It holds " + std::to_string(pending) + " items not saved yet, which go with it.");
+			explanation = "It holds no items.";
+		}
+		else if(pending == 0)
+		{
+			explanation = "It holds " + items(count) +
+			              (count == 1 ? ". The item is deleted with it." : ". They are deleted with it.");
+		}
+		else if(count == 0)
+		{
+			explanation = "It holds " + items(pending) +
+			              (pending == 1 ? " not saved yet, which goes with it." : " not saved yet, which go with it.");
+		}
+		else
+		{
+			explanation =
+			  "It holds " + items(count) + " and " + items(pending) + " not saved yet. They are deleted with it.";
 		}
 		return ui::confirmation{
 		  .question     = "Delete the checklist " + c.name + "?",
